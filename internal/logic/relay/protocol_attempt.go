@@ -206,6 +206,9 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 	if stream && plan.UpstreamEndpoint() == protocol.ChatCompletionsEndpoint {
 		body, _ = sjson.SetBytes(body, "stream_options.include_usage", true)
 	}
+	// 报文记录保存的是客户端原体；这里留一份这一跳真正发往上游的字节，命中渠道门时
+	// 随失败结果带出并单独落盘，用于判断改词与零宽扰动是否真的生效。
+	outboundBody := body
 	requestCtx := ctx
 	cancel := func() {}
 	if !stream {
@@ -307,6 +310,8 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 		result.responseText, result.responseModel = captureBufferedResponse(plan.UpstreamEndpoint(), responseBody)
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 			result.errorMessage = upstreamError(responseBody, resp.Status)
+			result.outboundBody = outboundBody
+			result.outboundGateRejected = channel.IsWorkBuddyGateFailure(candidate.ChannelType, resp.StatusCode, responseBody)
 		}
 		if readErr != nil {
 			return result, false, gerror.Wrap(readErr, "read upstream response")

@@ -117,6 +117,13 @@ type attemptResult struct {
 	// writerFailed 表示向客户端写响应时写入失败。这通常意味着下游客户端已经断开，
 	// 与上游故障无关，因此不参与渠道与模型的失败评分。
 	writerFailed bool
+	// outboundBody 是这一跳真正发往上游的请求体（已改词、已扰动）。常规报文记录保存
+	// 的是客户端原体，看不出改写是否生效；只在渠道门拒绝时落盘它，才能定位究竟是哪句
+	// 文本仍然撞门。
+	outboundBody []byte
+	// outboundGateRejected 表示上游以渠道门校验（响应 code=11128）拒绝了这一跳。命中时
+	// 同一候选不再重试：重试只会继续喂「账号级拦截窗口」，还会白占一次尝试额度。
+	outboundGateRejected bool
 	// reasoningContent / reasoningField / reasoningToolCallIDs 是上游本轮返回的思考内容、
 	// 其字段名（方言）以及绑定的工具调用 id，用于按需回传给要求回传思考内容的 thinking 模式上游。
 	reasoningContent     string
@@ -206,6 +213,10 @@ func (s *sRelay) Handle(ctx context.Context, writer http.ResponseWriter, incomin
 		// skipReasons 记录每个候选渠道在选凭证阶段被跳过的真实原因（按渠道去重取最后一次），
 		// 供「零上游尝试」时写出与实际过滤条件一致的诊断文案。
 		skipReasons = make(map[uint64]string, len(candidates))
+		// 渠道门拒绝（11128）时真正发往上游的报文，失败收尾时单独落盘，便于定位剩余指纹。
+		gatePayload          []byte
+		gatePayloadStatus    int
+		gatePayloadCandidate Candidate
 	)
 	// 最多两轮候选尝试：第一轮按常规规则（处于组合冷却的密钥在选密钥阶段会被排除）。若第一轮
 	// 「零尝试」——全部候选都在选密钥阶段被跳过，说明本次请求每个候选的密钥组合都处于冷却中
@@ -256,6 +267,9 @@ func (s *sRelay) Handle(ctx context.Context, writer http.ResponseWriter, incomin
 					last = outcome.result
 					lastCandidate = outcome.candidate
 					attemptFlow = append(attemptFlow, outcome.result.attemptFlow...)
+					if last.outboundGateRejected && len(last.outboundBody) > 0 {
+						gatePayload, gatePayloadStatus, gatePayloadCandidate = last.outboundBody, last.status, lastCandidate
+					}
 				}
 				if !outcome.handled {
 					break
@@ -335,6 +349,9 @@ func (s *sRelay) Handle(ctx context.Context, writer http.ResponseWriter, incomin
 			g.Log().Errorf(ctx, "record failed request %s: %v", requestID, recordErr)
 		}
 		s.finishFailedRequest(writer, requestID, lastCandidate, requestedModel, endpoint, isStream, attempts, body, last, sensitiveDataRestorer)
+		if len(gatePayload) > 0 {
+			s.saveUpstreamPayloadLog(requestID, gatePayloadCandidate, requestedModel, gatePayloadStatus, gatePayload)
+		}
 		return nil
 	} else {
 		last = failedAttemptResult(last, "All eligible channels failed")

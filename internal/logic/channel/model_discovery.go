@@ -8,6 +8,7 @@ import (
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/tidwall/gjson"
 	"github.com/yunloli/aiferry/internal/dao"
+	"github.com/yunloli/aiferry/internal/logic/channeltype"
 	"github.com/yunloli/aiferry/internal/logic/modelmetadata"
 	"github.com/yunloli/aiferry/internal/model/do"
 	"github.com/yunloli/aiferry/internal/model/entity"
@@ -65,23 +66,11 @@ func (s *sChannel) fetchDiscoveredModels(ctx context.Context, channel entity.Cha
 	if err != nil {
 		return nil, nil, err
 	}
-	credential, err := s.CredentialForTest(ctx, channel.Id, 0)
-	if err != nil && config.Models.AuthType != "management_key" && config.Models.AuthType != "none" {
+	credentials, err := s.discoveryCredentialCiphers(ctx, channel, config.Models.AuthType)
+	if err != nil {
 		return nil, nil, err
 	}
-	body, err := s.fetchUpstreamJSON(ctx, channel, credential.APIKeyCipher, upstreamJSONRequest{
-		Method:       config.Models.Method,
-		Endpoint:     endpoint,
-		AuthType:     config.Models.AuthType,
-		HeaderName:   config.Models.HeaderName,
-		HeaderPrefix: config.Models.HeaderPrefix,
-		BodyLimit:    4 << 20,
-		RequestError: "create model discovery request",
-		FetchError:   "fetch upstream models",
-		ReadError:    "read upstream models",
-		InvalidError: "upstream model query returned invalid JSON",
-		StatusError:  upstreamModelQueryError,
-	})
+	body, err := s.fetchDiscoveredModelsWithFailover(ctx, channel, config, endpoint, credentials)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -91,6 +80,90 @@ func (s *sChannel) fetchDiscoveredModels(ctx context.Context, channel entity.Cha
 	}
 	metadata, err := modelMetadataFromJSON(body, config.Models.ListPath, config.Models.IDPath)
 	return names, metadata, err
+}
+
+// maxDiscoveryCredentials 限制单次模型发现尝试的密钥数量。发现接口只读、试错便宜，
+// 但没必要时也不该把渠道下的密钥全部挨个打一遍。
+const maxDiscoveryCredentials = 4
+
+// discoveryAuthFailureMessage 把 401 的产品后果说清楚：模型发现失败通常不是网络问题，
+// 而是渠道下的密钥过期了，重新登录对应账号即可刷新。
+const discoveryAuthFailureMessage = "渠道密钥认证失败（上游返回 HTTP 401/403）：密钥可能已过期或被上游停用，请在渠道凭据里对该账号重新登录后重试"
+
+// discoveryCredentialCiphers 返回模型发现可以依次尝试的密钥密文。需要密钥的渠道按可用
+// 密钥列表最多取 maxDiscoveryCredentials 把，让一把过期凭据不再拖垮整次发现；
+// management_key 与无鉴权渠道不需要密钥，返回一个空串占位。
+func (s *sChannel) discoveryCredentialCiphers(ctx context.Context, channel entity.Channels, authType string) ([]string, error) {
+	if authType == "management_key" || authType == "none" {
+		return []string{""}, nil
+	}
+	rows, err := s.availableCredentials(ctx, channel.Id, nil)
+	if err != nil {
+		return nil, gerror.Wrap(err, "list channel credentials")
+	}
+	if len(rows) == 0 {
+		return nil, gerror.New("channel has no available upstream credential")
+	}
+	return discoveryCredentialCiphersFromRows(rows), nil
+}
+
+func discoveryCredentialCiphersFromRows(rows []credentialRow) []string {
+	ciphers := make([]string, 0, maxDiscoveryCredentials)
+	for _, row := range rows {
+		if len(ciphers) >= maxDiscoveryCredentials {
+			break
+		}
+		if strings.TrimSpace(row.ApiKeyCipher) == "" {
+			continue
+		}
+		ciphers = append(ciphers, row.ApiKeyCipher)
+	}
+	return ciphers
+}
+
+// fetchDiscoveredModelsWithFailover 用第一把可用密钥请求上游模型列表；遇到鉴权失败
+// （401/403）换下一把重试，其它错误立即返回。这样单把密钥过期只让发现慢一点，而不会
+// 让整个渠道的模型列表报错——线上截图里的 401 正是这条路径只认第一把密钥造成的。
+func (s *sChannel) fetchDiscoveredModelsWithFailover(ctx context.Context, channel entity.Channels, config channeltype.Config, endpoint string, credentials []string) ([]byte, error) {
+	var lastErr error
+	for _, cipher := range credentials {
+		body, err := s.fetchUpstreamJSON(ctx, channel, cipher, upstreamJSONRequest{
+			Method:       config.Models.Method,
+			Endpoint:     endpoint,
+			AuthType:     config.Models.AuthType,
+			HeaderName:   config.Models.HeaderName,
+			HeaderPrefix: config.Models.HeaderPrefix,
+			BodyLimit:    4 << 20,
+			RequestError: "create model discovery request",
+			FetchError:   "fetch upstream models",
+			ReadError:    "read upstream models",
+			InvalidError: "upstream model query returned invalid JSON",
+			StatusError:  upstreamModelQueryError,
+		})
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+		if !isDiscoveryAuthError(err) {
+			return nil, err
+		}
+	}
+	if len(credentials) == 0 {
+		return nil, gerror.New("channel has no available upstream credential")
+	}
+	if isDiscoveryAuthError(lastErr) {
+		return nil, gerror.New(discoveryAuthFailureMessage)
+	}
+	return nil, lastErr
+}
+
+// isDiscoveryAuthError 只认鉴权类失败，避免把上游限流、5xx 当成密钥问题反复换密钥。
+func isDiscoveryAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := err.Error()
+	return strings.Contains(message, "HTTP 401") || strings.Contains(message, "HTTP 403")
 }
 
 func modelNamesFromJSON(body []byte, listPath, idPath string) ([]string, error) {

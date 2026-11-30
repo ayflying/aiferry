@@ -305,6 +305,20 @@ func payloadAggregatedResponse(result attemptResult) json.RawMessage {
 	return data
 }
 
+// saveUpstreamPayloadLog 在渠道门拒绝（响应 code=11128）后补录「真正发往上游的请求体」。
+// 常规报文记录保存客户端原体，看不出改词与零宽扰动是否生效；命中渠道门时这份改写后的
+// 字节才是定位剩余指纹的唯一证据，因此只在门拒绝时落盘，不额外挤占配额。
+func (s *sRelay) saveUpstreamPayloadLog(requestID string, candidate Candidate, requestedModel string, status int, outbound []byte) {
+	queuePayloadWrite(payloadEntry{
+		RequestID:      requestID + ".upstream",
+		ChannelID:      candidate.ChannelID,
+		ChannelName:    candidate.ChannelName,
+		RequestedModel: requestedModel,
+		UpstreamModel:  candidate.UpstreamName,
+		HTTPStatus:     status,
+	}, outbound, nil)
+}
+
 // savePayloadLog 组装单条报文并异步落盘：请求体 + 响应内容随元信息一起写入
 // <requestID>.json。落盘完全旁路，任何失败只记日志，不影响转发与记账。
 func (s *sRelay) savePayloadLog(requestID string, candidate Candidate, requestedModel, endpoint string, isStream bool, attempts int, requestBody []byte, result attemptResult, responseForLog json.RawMessage) {
