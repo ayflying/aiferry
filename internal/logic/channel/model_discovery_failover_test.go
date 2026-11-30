@@ -49,13 +49,16 @@ func TestDiscoveryCredentialCiphersFromRows(t *testing.T) {
 		{Id: 5, ApiKeyCipher: "cipher-5"},
 		{Id: 6, ApiKeyCipher: "cipher-6"},
 	}
+	// 所有可用密钥都要列出来：线上渠道下有 6 把密钥、其中 4 把过期，漏掉后面两把就等于
+	// 修复没生效，所以这里刻意断言不截断。
 	got := discoveryCredentialCiphersFromRows(rows)
-	if len(got) != maxDiscoveryCredentials {
-		t.Fatalf("got %d ciphers, want %d: %v", len(got), maxDiscoveryCredentials, got)
+	want := []string{"cipher-1", "cipher-3", "cipher-4", "cipher-5", "cipher-6"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d ciphers, want %d: %v", len(got), len(want), got)
 	}
-	for i, want := range []string{"cipher-1", "cipher-3", "cipher-4", "cipher-5"} {
-		if got[i] != want {
-			t.Fatalf("cipher[%d]=%q, want %q", i, got[i], want)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("cipher[%d]=%q, want %q", i, got[i], want[i])
 		}
 	}
 	if empty := discoveryCredentialCiphersFromRows(nil); len(empty) != 0 {

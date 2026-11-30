@@ -82,17 +82,13 @@ func (s *sChannel) fetchDiscoveredModels(ctx context.Context, channel entity.Cha
 	return names, metadata, err
 }
 
-// maxDiscoveryCredentials 限制单次模型发现尝试的密钥数量。发现接口只读、试错便宜，
-// 但没必要时也不该把渠道下的密钥全部挨个打一遍。
-const maxDiscoveryCredentials = 4
-
 // discoveryAuthFailureMessage 把 401 的产品后果说清楚：模型发现失败通常不是网络问题，
 // 而是渠道下的密钥过期了，重新登录对应账号即可刷新。
 const discoveryAuthFailureMessage = "渠道密钥认证失败（上游返回 HTTP 401/403）：密钥可能已过期或被上游停用，请在渠道凭据里对该账号重新登录后重试"
 
-// discoveryCredentialCiphers 返回模型发现可以依次尝试的密钥密文。需要密钥的渠道按可用
-// 密钥列表最多取 maxDiscoveryCredentials 把，让一把过期凭据不再拖垮整次发现；
-// management_key 与无鉴权渠道不需要密钥，返回一个空串占位。
+// discoveryCredentialCiphers 返回模型发现可以依次尝试的密钥密文。需要密钥的渠道列出全部
+// 可用密钥，让几把过期凭据不再拖垮整次发现；management_key 与无鉴权渠道不需要密钥，返回
+// 一个空串占位。
 func (s *sChannel) discoveryCredentialCiphers(ctx context.Context, channel entity.Channels, authType string) ([]string, error) {
 	if authType == "management_key" || authType == "none" {
 		return []string{""}, nil
@@ -108,11 +104,8 @@ func (s *sChannel) discoveryCredentialCiphers(ctx context.Context, channel entit
 }
 
 func discoveryCredentialCiphersFromRows(rows []credentialRow) []string {
-	ciphers := make([]string, 0, maxDiscoveryCredentials)
+	ciphers := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if len(ciphers) >= maxDiscoveryCredentials {
-			break
-		}
 		if strings.TrimSpace(row.ApiKeyCipher) == "" {
 			continue
 		}
