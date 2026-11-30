@@ -28,8 +28,8 @@ type account struct {
 
 const accountDirName = "accounts"
 
-// errNoAccounts 表示卷里一把令牌都没有。开启首次登录自动登记时这不是错误：
-// 全新部署可以先起来，等 AiFerry 发起第一次登录再落盘账号。
+// errNoAccounts 表示卷里一把令牌都没有。配置了 AGY_BRIDGE_PROVISION_SECRET 时这不是错误：
+// 全新部署可以先起来，等经过身份校验的 AiFerry 后端调 POST /v1/accounts 再落盘账号。
 var errNoAccounts = errors.New("no bridge account found: create accounts/<name>/token with a strong token")
 
 // loadAccounts 从 stateDir 读取全部账号：
@@ -40,7 +40,7 @@ var errNoAccounts = errors.New("no bridge account found: create accounts/<name>/
 //	<stateDir>/accounts/<名字>/proxy        可选：该账号固定代理地址
 //
 // 两种写法可以并存；令牌不足 32 字节的目录直接报错，避免弱令牌进入认证环节。
-// allowEmpty 为真时允许一个账号都没有（自动登记模式），否则返回 errNoAccounts。
+// allowEmpty 为真时允许一个账号都没有（已配置签发密钥），否则返回 errNoAccounts。
 func loadAccounts(stateDir string, allowEmpty bool) ([]account, error) {
 	var accounts []account
 	if single := strings.TrimSpace(readFile(filepath.Join(stateDir, "bridge.token"))); single != "" {
@@ -106,13 +106,14 @@ func validAccountName(name string) bool {
 	return true
 }
 
-// createAccountDir 为一个还不认识的令牌在卷里建立账号目录并落盘令牌。
+// createAccountDir 为一个新令牌在卷里建立账号目录并落盘令牌。
 //
-// 存在的意义：AiFerry 在渠道下没有任何桥接令牌时，会自己生成一把再发起登录，
-// 让「添加账号」变成一次点击，而不是让用户先去服务器上找令牌再手工粘贴。
 // 账号目录名取令牌摘要前缀：既唯一、又不含任何用户输入，天然没有路径穿越风险。
-// 调用方必须保证只在 /v1/login/start 且显式开启自动登记时才走这里。
+// 调用方必须先完成 POST /v1/accounts 的独立签发密钥校验，严禁未鉴权路径直接落盘。
 func createAccountDir(stateDir, authorization string) (account, error) {
+	if strings.TrimSpace(stateDir) == "" {
+		return account{}, errors.New("state directory is required")
+	}
 	raw := strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer "))
 	if len(raw) < 32 {
 		return account{}, errors.New("bridge token must be at least 32 bytes")

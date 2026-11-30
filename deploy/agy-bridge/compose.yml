@@ -7,7 +7,7 @@ x-proxy-env: &proxy-env
   NO_PROXY: localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 services:
   agy-bridge:
-    image: ${BRIDGE_IMAGE:-docker.io/ayflying/aiferry-bridge:0.7.38}
+    image: ${BRIDGE_IMAGE:-docker.io/ayflying/aiferry-bridge:0.7.41}
     restart: unless-stopped
     init: true
     read_only: true
@@ -21,10 +21,10 @@ services:
       # 仅在「发起账号登录」时使用；缺失时对话与额度查询照常工作。
       AGY_BRIDGE_OAUTH_CLIENT_ID: ${AGY_BRIDGE_OAUTH_CLIENT_ID:-}
       AGY_BRIDGE_OAUTH_CLIENT_SECRET: ${AGY_BRIDGE_OAUTH_CLIENT_SECRET:-}
-      # 首次登录自动登记账号：AiFerry 在渠道还没有令牌时会自己生成一把再发起登录，
-      # 桥接只在 /v1/login/start 收到未知令牌时建账号，其余端点仍只认已有令牌。
-      # 这样「添加账号」是一次点击，不需要管理员去卷里找令牌再手工粘贴。
-      AGY_BRIDGE_AUTO_ACCOUNT: ${AGY_BRIDGE_AUTO_ACCOUNT:-1}
+      # 账号签发共享密钥（至少 32 字节，须与 AiFerry 主服务的同名环境变量一致）：
+      # AiFerry 后端在「添加账号 → 平台登录」时持此密钥调 POST /v1/accounts 独立鉴权建号，
+      # 其余端点仍严格要求已登记的账号令牌。留空则关闭动态建号。
+      AGY_BRIDGE_PROVISION_SECRET: ${AGY_BRIDGE_PROVISION_SECRET:-}
     tmpfs:
       - /tmp:mode=1777,size=256m
     volumes:

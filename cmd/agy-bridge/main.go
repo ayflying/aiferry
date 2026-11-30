@@ -39,11 +39,13 @@ func serve() error {
 		// 未显式指定时以单账号令牌文件所在目录为状态目录，兼容纯本机部署。
 		stateDir = filepath.Dir(os.Getenv("AGY_BRIDGE_TOKEN_FILE"))
 	}
-	// 首次登录自动登记账号：AiFerry 在渠道下没有令牌时会自己生成一把再发起登录，
-	// 桥接在 /v1/login/start 收到未知令牌时据此建账号，用户不必手工准备令牌。
-	// 只对这一个端点生效，且需要在编排里显式打开。
-	autoAccount := os.Getenv("AGY_BRIDGE_AUTO_ACCOUNT") == "1"
-	accounts, err := loadAccounts(stateDir, autoAccount)
+	// 账号签发密钥：AiFerry 后端经 POST /v1/accounts 持此独立密钥校验身份后，
+	// 才能为新账号签发并登记桥接令牌；所有其他端点仍只认已存在的账号令牌。
+	provisionSecret := strings.TrimSpace(os.Getenv("AGY_BRIDGE_PROVISION_SECRET"))
+	if provisionSecret != "" && len(provisionSecret) < 32 {
+		return errors.New("AGY_BRIDGE_PROVISION_SECRET must be at least 32 bytes")
+	}
+	accounts, err := loadAccounts(stateDir, provisionSecret != "")
 	if err != nil {
 		return err
 	}
@@ -91,7 +93,7 @@ func serve() error {
 		return err
 	}
 	s := &http.Server{
-		Addr: addr, Handler: newBridge(accounts, model, accountRunner(binary, work, path, model), accountUsage(binary, dir), manager, stateDir, autoAccount),
+		Addr: addr, Handler: newBridge(accounts, model, accountRunner(binary, work, path, model), accountUsage(binary, dir), manager, stateDir, provisionSecret),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 110 * time.Second, IdleTimeout: 30 * time.Second,
 	}
 	return s.ListenAndServe()

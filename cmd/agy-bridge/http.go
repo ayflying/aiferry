@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,7 +16,7 @@ import (
 // bridge 是 OpenAI 兼容网关：按 Authorization 里的桥接令牌识别账号，
 // 再以该账号的登录状态调用官方 agy。每个账号同一时刻只处理一个请求。
 type bridge struct {
-	// mu 保护 accounts 与 slots：首次登录允许按需登记新账号，二者会同时增长。
+	// mu 保护 accounts 与 slots：经独立签发密钥校验的新增账号会在运行期加入，二者同步增长。
 	mu       sync.RWMutex
 	accounts []account
 	model    string
@@ -24,13 +26,18 @@ type bridge struct {
 	slots    map[string]chan struct{}
 	// logins 保存在内存里的授权会话，供 /v1/login/* 使用。
 	logins *loginSessions
-	// stateDir 与 autoAccount 只在「首次登录自动登记账号」时用到。
-	stateDir    string
-	autoAccount bool
+	// stateDir 与 provision* 只在经独立签发密钥校验的 POST /v1/accounts 时用到。
+	stateDir            string
+	provisionSecretHash [32]byte
+	provisionEnabled    bool
 }
 
-func newBridge(accounts []account, model string, run func(account, string) runner, usage func(account, string) func(context.Context) (usagePayload, error), cli *cliManager, stateDir string, autoAccount bool) http.Handler {
-	b := &bridge{accounts: accounts, model: model, run: run, usage: usage, cli: cli, slots: make(map[string]chan struct{}, len(accounts)), logins: newLoginSessions(), stateDir: stateDir, autoAccount: autoAccount}
+func newBridge(accounts []account, model string, run func(account, string) runner, usage func(account, string) func(context.Context) (usagePayload, error), cli *cliManager, stateDir, provisionSecret string) http.Handler {
+	b := &bridge{accounts: accounts, model: model, run: run, usage: usage, cli: cli, slots: make(map[string]chan struct{}, len(accounts)), logins: newLoginSessions(), stateDir: stateDir}
+	if secret := strings.TrimSpace(provisionSecret); len(secret) >= 32 {
+		b.provisionEnabled = true
+		b.provisionSecretHash = sha256.Sum256([]byte("Bearer " + secret))
+	}
 	for _, acc := range accounts {
 		b.slots[acc.name] = make(chan struct{}, 1)
 	}
@@ -42,19 +49,15 @@ func newBridge(accounts []account, model string, run func(account, string) runne
 	mux.HandleFunc("POST /v1/login/start", b.loginStart)
 	mux.HandleFunc("POST /v1/login/complete", b.loginComplete)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/accounts" {
+			b.provisionAccount(w, r)
+			return
+		}
 		authorization := r.Header.Get("Authorization")
 		acc, ok := b.resolveAccount(authorization)
 		if !ok {
-			// /v1/login/start 是「新渠道第一次登录」的入口：AiFerry 在渠道还没有
-			// 令牌时会自己生成一把再调这里，桥接据此登记账号，用户不必手工准备令牌。
-			// 只在这一个端点、且显式开启时才放行，其余端点仍然只认已存在的令牌。
-			if b.autoAccount && r.URL.Path == "/v1/login/start" {
-				acc, ok = b.registerAccount(authorization)
-			}
-			if !ok {
-				fail(w, 401, "invalid bridge token")
-				return
-			}
+			fail(w, 401, "invalid bridge token")
+			return
 		}
 		// 令牌认证通过后才读取代理头；账号固定代理为兜底，请求头优先。
 		proxy := acc.proxy
@@ -65,27 +68,62 @@ func newBridge(accounts []account, model string, run func(account, string) runne
 	})
 }
 
-// resolveAccount 加读锁查账号，避免与自动登记并发读写切片。
+// resolveAccount 加读锁查账号，避免与运行期新增账号并发读写切片。
 func (b *bridge) resolveAccount(authorization string) (account, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return resolve(b.accounts, authorization)
 }
 
-// registerAccount 为一把未知令牌建立账号目录并加入运行期账号表。
-// 落盘失败或无卷可写时返回 false，调用方按无效令牌处理。
-func (b *bridge) registerAccount(authorization string) (account, bool) {
-	acc, err := createAccountDir(b.stateDir, authorization)
-	if err != nil {
-		return account{}, false
+// provisionAccount 是 AiFerry 后端签发新桥接账号的独立入口：
+// 必须先通过 AGY_BRIDGE_PROVISION_SECRET 鉴权，其余 /v1/* 端点一律只认已登记的账号令牌。
+func (b *bridge) provisionAccount(w http.ResponseWriter, r *http.Request) {
+	if !b.provisionEnabled {
+		fail(w, 403, "account provisioning is not enabled")
+		return
 	}
+	actual := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+	if subtle.ConstantTimeCompare(b.provisionSecretHash[:], actual[:]) != 1 {
+		fail(w, 401, "invalid provision secret")
+		return
+	}
+	var input struct {
+		Token string `json:"token"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
+		fail(w, 400, "invalid request body")
+		return
+	}
+	token := strings.TrimSpace(input.Token)
+	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
+		fail(w, 400, "bridge token must be at least 32 bytes without whitespace")
+		return
+	}
+	acc, err := b.registerAccount("Bearer " + token)
+	if err != nil {
+		fail(w, 500, "failed to provision account")
+		return
+	}
+	reply(w, map[string]string{"account": acc.name})
+}
+
+// registerAccount 为已通过独立签发鉴权的令牌建立账号目录并加入运行期账号表。
+// 同一令牌重复提交保持幂等，不重复落盘或覆盖已有目录。
+func (b *bridge) registerAccount(authorization string) (account, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, exists := b.slots[acc.name]; !exists {
-		b.accounts = append(b.accounts, acc)
-		b.slots[acc.name] = make(chan struct{}, 1)
+	if existing, ok := resolve(b.accounts, authorization); ok {
+		return existing, nil
 	}
-	return acc, true
+	acc, err := createAccountDir(b.stateDir, authorization)
+	if err != nil {
+		return account{}, err
+	}
+	b.accounts = append(b.accounts, acc)
+	b.slots[acc.name] = make(chan struct{}, 1)
+	return acc, nil
 }
 
 // slot 取账号的并发槽位；账号在运行期可能新增，必须加锁读取。

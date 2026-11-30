@@ -6,13 +6,16 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	adminapi "github.com/yunloli/aiferry/api/admin"
+	"github.com/yunloli/aiferry/internal/logic/auth"
 	"github.com/yunloli/aiferry/internal/logic/channeltype"
 	"github.com/yunloli/aiferry/internal/model/entity"
 )
@@ -24,83 +27,35 @@ import (
 // 桥接容器收不到这个回调，所以没有「服务端轮询换票」这一步——必须由管理员
 // 把浏览器地址栏里的回调地址粘回平台，再转交桥接完成换票。
 //
-// 账号身份就是桥接令牌本身：用哪个账号的令牌发起登录，登录态就写进那个账号的
-// HOME 目录。因此这里不需要额外的「登录到哪个账号」参数。
+// 账号隔离原则：
+//   - credentialID == 0（添加密钥 → 平台登录）：每次都生成全新的桥接令牌，先持
+//     AGY_BRIDGE_PROVISION_SECRET 向桥接 POST /v1/accounts 独立鉴权建号，
+//     待 Google 网页授权成功后再在 AiFerry 写入新凭据，绝不覆盖已有账号；
+//   - credentialID != 0（行操作 → 重新登录）：只取该行自身的桥接令牌发起登录，
+//     授权后只刷新桥接卷里对应账号的 Google 登录态，不新增凭据。
 
-// antigravityLoginEndpoint 拼出桥接的登录接口地址。桥接根地址已带 /v1 前缀，
-// 与模型、额度端点同一套规则。
-func antigravityLoginEndpoint(baseURL, action string) (string, error) {
+const agyLoginTTL = 10 * time.Minute
+
+type agyLoginState struct {
+	ChannelID      uint64              `json:"channelId"`
+	UserID         uint64              `json:"userId"`
+	TargetID       uint64              `json:"targetId,omitempty"`
+	BridgeToken    string              `json:"bridgeToken,omitempty"`
+	BridgeState    string              `json:"bridgeState"`
+	ExpiresAt      int64               `json:"expiresAt"`
+	TokenPersisted bool                `json:"tokenPersisted,omitempty"`
+	CompletedEmail string              `json:"completedEmail,omitempty"`
+	Result         *ChannelLoginResult `json:"result,omitempty"`
+}
+
+func antigravityBridgeEndpoint(baseURL, path string) (string, error) {
 	trimmed := strings.TrimSpace(baseURL)
 	if trimmed == "" {
 		return "", gerror.New("渠道根地址不能为空")
 	}
-	return strings.TrimSuffix(trimmed, "/") + "/login/" + action, nil
+	return strings.TrimSuffix(trimmed, "/") + path, nil
 }
 
-// antigravityBridgeToken 取该渠道的一把桥接令牌。令牌既是调用桥接的凭据，
-// 也是「给哪个 Google 账号登录」的声明。credentialID 非零时精确取点选的那一行，
-// 保证多账号下「重新登录」不会作用到别的账号；为零且渠道还没有任何令牌时，
-// 自动生成一把——用户点「平台登录」即可，不需要先手工准备令牌。
-func (s *sChannel) antigravityBridgeToken(ctx context.Context, channelID, credentialID uint64, provision bool) (string, error) {
-	rows, err := s.availableCredentials(ctx, channelID, nil)
-	if err != nil {
-		return "", err
-	}
-	if len(rows) == 0 {
-		// 发起登录时允许自动补一把；提交回调时不允许——那时必须沿用发起时的
-		// 那把令牌，否则桥接会拿着新账号找不到这次授权的 state。
-		if !provision {
-			return "", gerror.New("该渠道已没有可用的桥接令牌，请重新发起登录")
-		}
-		if credentialID != 0 {
-			return "", gerror.New("指定的凭据不存在或当前不可用，请刷新后重试")
-		}
-		return s.provisionAntigravityToken(ctx, channelID)
-	}
-	selected := rows[0]
-	if credentialID != 0 {
-		matched := false
-		for _, row := range rows {
-			if row.Id == credentialID {
-				selected, matched = row, true
-				break
-			}
-		}
-		if !matched {
-			return "", gerror.New("指定的凭据不存在或当前不可用，请刷新后重试")
-		}
-	}
-	plain, err := s.app.Secrets.Decrypt(selected.ApiKeyCipher)
-	if err != nil {
-		return "", gerror.New("读取桥接令牌失败")
-	}
-	token := strings.TrimSpace(plain)
-	if token == "" {
-		return "", gerror.New("该渠道的桥接令牌为空，请重新填写")
-	}
-	return token, nil
-}
-
-// provisionAntigravityToken 给还没有任何令牌的渠道自动生成一把桥接令牌并落库。
-//
-// 桥接开启 AGY_BRIDGE_AUTO_ACCOUNT 后，会在第一次收到这把令牌调 /v1/login/start 时
-// 自动登记账号，所以「新建渠道 → 点平台登录 → 网页授权」全程不需要用户接触令牌，
-// 也不需要管理员去服务器上找卷里的令牌再粘回来。
-func (s *sChannel) provisionAntigravityToken(ctx context.Context, channelID uint64) (string, error) {
-	token, err := randomBridgeToken()
-	if err != nil {
-		return "", gerror.Wrap(err, "生成桥接令牌失败")
-	}
-	if _, err = s.CreateCredential(ctx, channelID, adminapi.ChannelCredentialInput{
-		APIKey: token,
-		Remark: "网页授权自动创建",
-	}); err != nil {
-		return "", gerror.Wrap(err, "写入桥接令牌失败")
-	}
-	return token, nil
-}
-
-// randomBridgeToken 生成 32 字节随机令牌（64 位十六进制），满足桥接「至少 32 字节」的要求。
 func randomBridgeToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -109,35 +64,65 @@ func randomBridgeToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// callAntigravityBridge 调用桥接的登录端点。代理走该渠道已有配置，
-// 与对话、额度请求保持一致（桥接访问 Google 需要同一条出口）。
-func (s *sChannel) callAntigravityBridge(ctx context.Context, channel entity.Channels, action string, body []byte, token string) ([]byte, error) {
-	endpoint, err := antigravityLoginEndpoint(channel.BaseUrl, action)
+func (s *sChannel) saveAgyLogin(ctx context.Context, state string, session agyLoginState) error {
+	body, err := json.Marshal(session)
+	if err != nil {
+		return gerror.Wrap(err, "编码授权会话失败")
+	}
+	cipher, err := s.app.Secrets.Encrypt(string(body))
+	if err != nil {
+		return err
+	}
+	ttl := time.Until(time.Unix(session.ExpiresAt, 0))
+	if ttl <= 0 {
+		return gerror.New("Antigravity 登录授权已过期，请重新发起")
+	}
+	return s.app.Redis.Set(ctx, "aiferry:agy-login:"+state, cipher, ttl).Err()
+}
+
+func (s *sChannel) loadAgyLogin(ctx context.Context, state string) (agyLoginState, error) {
+	cipher, err := s.app.Redis.Get(ctx, "aiferry:agy-login:"+state).Result()
+	if err != nil {
+		return agyLoginState{}, gerror.New("Antigravity 登录会话不存在或已过期，请重新发起")
+	}
+	plain, err := s.app.Secrets.Decrypt(cipher)
+	if err != nil {
+		return agyLoginState{}, gerror.New("读取 Antigravity 登录会话失败")
+	}
+	var session agyLoginState
+	if json.Unmarshal([]byte(plain), &session) != nil {
+		return agyLoginState{}, gerror.New("读取 Antigravity 登录会话失败")
+	}
+	return session, nil
+}
+
+func (s *sChannel) callAntigravityBridge(ctx context.Context, channel entity.Channels, path string, body []byte, bearer string) ([]byte, error) {
+	endpoint, err := antigravityBridgeEndpoint(channel.BaseUrl, path)
 	if err != nil {
 		return nil, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, gerror.Wrap(err, "创建桥接登录请求失败")
+		return nil, gerror.Wrap(err, "构造桥接请求失败")
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Authorization", "Bearer "+bearer)
 	client, err := s.HTTPClientForChannel(ctx, channel)
 	if err != nil {
 		return nil, err
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, gerror.Wrap(err, "请求桥接登录接口失败")
+		return nil, gerror.Wrap(err, "请求桥接接口失败")
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if err != nil {
-		return nil, gerror.Wrap(err, "读取桥接登录响应失败")
+		return nil, gerror.Wrap(err, "读取桥接响应失败")
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, gerror.Newf("桥接登录失败：%s", bridgeLoginMessage(payload))
+		return nil, gerror.Newf("桥接请求失败：%s", bridgeLoginMessage(payload))
 	}
 	return payload, nil
 }
@@ -164,13 +149,54 @@ func bridgeLoginMessage(body []byte) string {
 	return message
 }
 
+func (s *sChannel) resolveAntigravityLoginToken(ctx context.Context, channel entity.Channels, credentialID uint64) (string, error) {
+	if credentialID != 0 {
+		row, err := s.credentialByID(ctx, channel.Id, credentialID)
+		if err != nil {
+			return "", gerror.New("指定的凭据不存在，请刷新后重试")
+		}
+		plain, err := s.app.Secrets.Decrypt(row.ApiKeyCipher)
+		if err != nil {
+			return "", gerror.New("读取桥接令牌失败")
+		}
+		token := strings.TrimSpace(plain)
+		if token == "" {
+			return "", gerror.New("该凭据的桥接令牌为空，无法重新登录")
+		}
+		return token, nil
+	}
+	secret := strings.TrimSpace(s.app.Config.AgyBridgeProvisionSecret)
+	if len(secret) < 32 {
+		return "", gerror.New("未配置有效的 Antigravity 桥接签发密钥（AGY_BRIDGE_PROVISION_SECRET），请先在部署环境配置")
+	}
+	token, err := randomBridgeToken()
+	if err != nil {
+		return "", gerror.Wrap(err, "生成桥接令牌失败")
+	}
+	body, err := json.Marshal(map[string]string{"token": token})
+	if err != nil {
+		return "", gerror.Wrap(err, "编码签发请求失败")
+	}
+	if _, err = s.callAntigravityBridge(ctx, channel, "/accounts", body, secret); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
 // startAntigravityBridgeLogin 让桥接生成一次授权，返回管理员要在浏览器打开的地址。
 func (s *sChannel) startAntigravityBridgeLogin(ctx context.Context, channel entity.Channels, credentialID uint64) (ChannelLoginSession, error) {
-	token, err := s.antigravityBridgeToken(ctx, channel.Id, credentialID, true)
+	if s.app.Redis == nil {
+		return ChannelLoginSession{}, gerror.New("登录授权需要可用的会话缓存")
+	}
+	current, ok := auth.CurrentUser(ctx)
+	if !ok {
+		return ChannelLoginSession{}, gerror.New("未登录")
+	}
+	bridgeToken, err := s.resolveAntigravityLoginToken(ctx, channel, credentialID)
 	if err != nil {
 		return ChannelLoginSession{}, err
 	}
-	body, err := s.callAntigravityBridge(ctx, channel, "start", []byte("{}"), token)
+	body, err := s.callAntigravityBridge(ctx, channel, "/login/start", []byte("{}"), bridgeToken)
 	if err != nil {
 		return ChannelLoginSession{}, err
 	}
@@ -185,32 +211,122 @@ func (s *sChannel) startAntigravityBridgeLogin(ctx context.Context, channel enti
 	if strings.TrimSpace(payload.State) == "" || strings.TrimSpace(payload.AuthURL) == "" {
 		return ChannelLoginSession{}, gerror.New("桥接未返回登录状态或授权地址")
 	}
-	return ChannelLoginSession{State: payload.State, AuthURL: payload.AuthURL, ExpiresInSeconds: payload.ExpiresIn}, nil
+	localState, err := randomBridgeToken()
+	if err != nil {
+		return ChannelLoginSession{}, gerror.Wrap(err, "生成授权会话失败")
+	}
+	session := agyLoginState{
+		ChannelID:   channel.Id,
+		UserID:      current.Id,
+		TargetID:    credentialID,
+		BridgeToken: bridgeToken,
+		BridgeState: strings.TrimSpace(payload.State),
+		ExpiresAt:   time.Now().Add(agyLoginTTL).Unix(),
+	}
+	if err = s.saveAgyLogin(ctx, localState, session); err != nil {
+		return ChannelLoginSession{}, err
+	}
+	return ChannelLoginSession{State: localState, AuthURL: payload.AuthURL, ExpiresInSeconds: payload.ExpiresIn}, nil
+}
+
+func antigravityCredentialRemark(email string) string {
+	if trimmed := strings.TrimSpace(email); trimmed != "" {
+		return trimmed
+	}
+	return "网页授权自动创建"
 }
 
 // completeAntigravityBridgeLogin 把管理员粘回来的回调地址转交桥接完成换票。
 func (s *sChannel) completeAntigravityBridgeLogin(ctx context.Context, channel entity.Channels, credentialID uint64, state, callbackURL string) (ChannelLoginResult, error) {
-	token, err := s.antigravityBridgeToken(ctx, channel.Id, credentialID, false)
+	if s.app.Redis == nil {
+		return ChannelLoginResult{}, gerror.New("登录会话缓存不可用")
+	}
+	current, ok := auth.CurrentUser(ctx)
+	if !ok {
+		return ChannelLoginResult{}, gerror.New("未登录")
+	}
+	state = strings.TrimSpace(state)
+	callbackURL = strings.TrimSpace(callbackURL)
+	if state == "" {
+		return ChannelLoginResult{}, gerror.New("登录状态不能为空")
+	}
+	session, err := s.loadAgyLogin(ctx, state)
 	if err != nil {
 		return ChannelLoginResult{}, err
 	}
-	requestBody, err := json.Marshal(map[string]string{"state": strings.TrimSpace(state), "input": strings.TrimSpace(callbackURL)})
-	if err != nil {
-		return ChannelLoginResult{}, gerror.Wrap(err, "编码登录请求失败")
+	if session.ChannelID != channel.Id || session.UserID != current.Id || session.TargetID != credentialID || session.ExpiresAt <= time.Now().Unix() {
+		return ChannelLoginResult{}, gerror.New("Antigravity 登录会话无效或已过期，请重新发起")
 	}
-	body, err := s.callAntigravityBridge(ctx, channel, "complete", requestBody, token)
+	if session.Result != nil {
+		return *session.Result, nil
+	}
+	gate := fmt.Sprintf("aiferry:agy-login-lock:%s", state)
+	acquired, err := s.app.Redis.SetNX(ctx, gate, "1", agyLoginTTL).Result()
+	if err != nil {
+		return ChannelLoginResult{}, gerror.New("锁定 Antigravity 登录会话失败")
+	}
+	if !acquired {
+		return ChannelLoginResult{}, gerror.New("登录正在处理中，请稍候再试")
+	}
+	defer func() { _ = s.app.Redis.Del(ctx, gate).Err() }()
+
+	session, err = s.loadAgyLogin(ctx, state)
 	if err != nil {
 		return ChannelLoginResult{}, err
 	}
-	var payload struct {
-		Email     string `json:"email"`
-		ExpiresAt string `json:"expiresAt"`
+	if session.Result != nil {
+		return *session.Result, nil
 	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return ChannelLoginResult{}, gerror.New("桥接登录接口返回了无效 JSON")
+	if !session.TokenPersisted {
+		if session.TargetID != 0 {
+			if _, err := s.credentialByID(ctx, channel.Id, session.TargetID); err != nil {
+				return ChannelLoginResult{}, gerror.New("原凭据已不存在，请刷新后重试")
+			}
+		}
+		requestBody, err := json.Marshal(map[string]string{"state": session.BridgeState, "input": callbackURL})
+		if err != nil {
+			return ChannelLoginResult{}, gerror.Wrap(err, "编码登录请求失败")
+		}
+		body, err := s.callAntigravityBridge(ctx, channel, "/login/complete", requestBody, session.BridgeToken)
+		if err != nil {
+			return ChannelLoginResult{}, err
+		}
+		var payload struct {
+			Email     string `json:"email"`
+			ExpiresAt string `json:"expiresAt"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return ChannelLoginResult{}, gerror.New("桥接登录接口返回了无效 JSON")
+		}
+		session.TokenPersisted = true
+		session.CompletedEmail = strings.TrimSpace(payload.Email)
+		if err = s.saveAgyLogin(ctx, state, session); err != nil {
+			return ChannelLoginResult{}, gerror.New("Google 授权已完成，但登录会话缓存失败，请重试提交")
+		}
 	}
-	// 登录态写进了桥接卷，桥接令牌本来就在渠道里，不需要再新增凭据。
-	return ChannelLoginResult{Status: "completed", UID: payload.Email}, nil
+
+	credID := session.TargetID
+	if session.TargetID == 0 {
+		credID, err = s.CreateCredential(ctx, channel.Id, adminapi.ChannelCredentialInput{
+			APIKey: session.BridgeToken,
+			Remark: antigravityCredentialRemark(session.CompletedEmail),
+		})
+		if err != nil {
+			return ChannelLoginResult{}, gerror.Wrap(err, "写入新账号凭据失败")
+		}
+	} else {
+		if _, err := s.credentialByID(ctx, channel.Id, session.TargetID); err != nil {
+			return ChannelLoginResult{}, gerror.New("原凭据已不存在，请刷新后重新添加")
+		}
+	}
+	s.invalidateLoginCredentials(ctx)
+	result := ChannelLoginResult{Status: "completed", CredentialID: credID, UID: session.CompletedEmail}
+	session.Result = &result
+	session.BridgeToken = ""
+	if err = s.saveAgyLogin(ctx, state, session); err != nil {
+		return ChannelLoginResult{}, gerror.New("凭据已保存，但登录结果缓存失败；请刷新凭据列表")
+	}
+	return result, nil
 }
 
 // CompleteChannelLogin 提交授权回调地址，完成一次桥接自管的登录。
@@ -226,6 +342,9 @@ func (s *sChannel) CompleteChannelLogin(ctx context.Context, channelID uint64, i
 	var credentialID uint64
 	if input.CredentialID != nil {
 		credentialID = *input.CredentialID
+		if credentialID == 0 {
+			return ChannelLoginResult{}, gerror.New("重新登录需要有效的凭据 ID")
+		}
 	}
 	return s.completeAntigravityBridgeLogin(ctx, channel, credentialID, input.State, input.CallbackURL)
 }

@@ -31,7 +31,7 @@ docker exec --user 10001 aiferry-agy-bridge-1 sh -c 'curl -s -H "Authorization: 
 3. 浏览器会跳到 `http://localhost:51121/oauth-callback?code=...` 并提示「无法访问」——这是预期现象，回调落在管理员本机，不经过桥接容器；
 4. 把地址栏里的完整地址（也可以只粘 `code` 参数）粘回对话框提交。
 
-渠道下还没有任何桥接令牌时**不需要手工准备**：AiFerry 会自动生成一把随机令牌并写进该渠道的凭据（备注「网页授权自动创建」），桥接在开启 `AGY_BRIDGE_AUTO_ACCOUNT` 时对 `/v1/login/start` 收到的未知令牌自动登记账号，于是「新建渠道 → 点平台登录 → 网页授权」全程不需要管理员接触令牌。自动登记只对这一个端点开放，模型与额度端点仍然只认已存在的令牌。
+添加或新增账号时**不需要手工准备桥接令牌**：在 `aiferry` 主服务与 `agy-bridge` 同时配置相同的 `AGY_BRIDGE_PROVISION_SECRET`（至少 32 字节随机串）后，点「添加密钥 → 平台登录」时由 AiFerry 后端生成随机桥接令牌并持 `AGY_BRIDGE_PROVISION_SECRET` 调用桥接 `POST /v1/accounts` 独立鉴权建号，待 Google 网页授权成功后再在 AiFerry 写入新凭据。同一渠道再次「平台登录」会建立第 2 个、第 3 个独立账号；对已有凭据行点「重新登录」则只刷新该行对应账号的 Google 登录态，不新建记录。所有业务端点（`/v1/models`、`/v1/quota`、`/v1/chat/completions`、`/v1/login/*`）仍然严格只认已登记的账号令牌。
 
 桥接拿到授权码后换取 refresh/access token，按官方 CLI 的原生格式写入该账号 HOME 的 `.gemini/antigravity-cli/antigravity-oauth-token`（权限 0600），随后官方 CLI 就能直接用这份登录态。
 

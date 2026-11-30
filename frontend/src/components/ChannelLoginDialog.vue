@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Copy, LoaderCircle } from '@lucide/vue'
 import type { ChannelLoginSession } from '../api/types'
 import { copyText } from '../lib/clipboard'
@@ -24,6 +24,9 @@ const emit = defineEmits<{
 }>()
 
 const callbackUrl = ref('')
+watch([() => props.modelValue, () => props.session?.state], () => {
+  callbackUrl.value = ''
+})
 
 const alertTitle = computed(() => {
   if (props.callbackRequired) return '在浏览器打开下方链接完成 Google 授权，再把浏览器地址栏里的回调地址粘贴到下方提交。'

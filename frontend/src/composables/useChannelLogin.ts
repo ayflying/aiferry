@@ -127,7 +127,7 @@ export function useChannelLogin(
     error.value = ''
     try {
       await apiPost<ChannelLoginResult>(`/channels/${id}/credentials/login/complete`, { state: current.state, callbackUrl, credentialId: activeCredentialID })
-      await finish()
+      await finish(activeCredentialID)
     } catch (cause) {
       error.value = errorMessage(cause)
       showError(cause, '提交授权回调地址失败')
