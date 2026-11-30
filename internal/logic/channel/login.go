@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/tidwall/gjson"
 
 	adminapi "github.com/yunloli/aiferry/api/admin"
+	"github.com/yunloli/aiferry/internal/logic/auth"
 	"github.com/yunloli/aiferry/internal/logic/channeltype"
 	"github.com/yunloli/aiferry/internal/model/entity"
 )
@@ -53,8 +55,13 @@ func (s *sChannel) StartChannelLogin(ctx context.Context, channelID uint64, inpu
 		// 重新登录时按 credentialID 精确取那一行的令牌。
 		return s.startAntigravityBridgeLogin(ctx, channel, credentialID)
 	}
+	// 外链登录由平台页面自己完成授权，state 由平台生成。刷新已有凭据时必须在
+	// 申请地址阶段就把「要更新哪一条凭据」写进服务端会话，否则轮询换票后
+	// 只能新增一条新凭据，达不到刷新过期账号的目的。
 	if credentialID != 0 {
-		return ChannelLoginSession{}, gerror.New("该渠道的外链登录无法验证原凭据账号，不支持重新登录")
+		if _, err = s.credentialByID(ctx, channelID, credentialID); err != nil {
+			return ChannelLoginSession{}, gerror.New("原凭据不存在或已被删除，请刷新凭据列表")
+		}
 	}
 	endpoint, err := loginEndpoint(channel.BaseUrl, config, "auth/state")
 	if err != nil {
@@ -77,6 +84,18 @@ func (s *sChannel) StartChannelLogin(ctx context.Context, channelID uint64, inpu
 	if session.State == "" || session.AuthURL == "" {
 		return ChannelLoginSession{}, gerror.New("登录接口未返回 state 或 authUrl")
 	}
+	if credentialID != 0 {
+		current, ok := auth.CurrentUser(ctx)
+		if !ok {
+			return ChannelLoginSession{}, gerror.New("未登录")
+		}
+		if err = s.saveExternalLoginSession(ctx, session.State, externalLoginSession{
+			ChannelID: channelID, UserID: current.Id, TargetID: credentialID,
+			ExpiresAt: time.Now().Add(externalLoginTTL).Unix(),
+		}); err != nil {
+			return ChannelLoginSession{}, err
+		}
+	}
 	return session, nil
 }
 
@@ -97,6 +116,15 @@ func (s *sChannel) PollChannelLogin(ctx context.Context, channelID uint64, input
 		// 回环回调落在管理员本机，桥接等不到「自动完成」，所以没有可轮询的状态：
 		// 管理员提交回调地址后才算完成，见 CompleteChannelLogin。
 		return ChannelLoginResult{}, gerror.New("该渠道的登录需要提交浏览器授权后的回调地址，不能轮询等结果")
+	}
+	// 先判断是否是对原凭据的重新登录：已完成时直接回放结果，不再请求平台。
+	// 平台的一次性票据只能消费一次，二次请求会把已经成功的登录显示成失败。
+	relogin, isRelogin, err := s.externalReloginSession(ctx, channel, state)
+	if err != nil {
+		return ChannelLoginResult{}, err
+	}
+	if isRelogin && relogin.CompletedID != 0 {
+		return ChannelLoginResult{Status: "completed", CredentialID: relogin.CompletedID, UID: relogin.CompletedUID}, nil
 	}
 	endpoint, err := loginEndpoint(channel.BaseUrl, config, "auth/token")
 	if err != nil {
@@ -121,6 +149,9 @@ func (s *sChannel) PollChannelLogin(ctx context.Context, channelID uint64, input
 		return ChannelLoginResult{}, gerror.New("登录接口未返回 accessToken")
 	}
 	uid := s.loginAccountUID(ctx, channel, config, state, token)
+	if isRelogin {
+		return s.completeExternalRelogin(ctx, channel, state, relogin, token, uid)
+	}
 	credentialID, err := s.CreateCredential(ctx, channelID, adminapi.ChannelCredentialInput{APIKey: token})
 	if err != nil {
 		return ChannelLoginResult{}, err

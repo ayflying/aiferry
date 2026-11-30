@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	"github.com/yunloli/aiferry/internal/dao"
@@ -25,13 +24,9 @@ func canRestoreCostQueryDisabledCredential(credential costQueryDisabledCredentia
 }
 
 func costQueryCredentialRecoveryData() do.ChannelCredentials {
-	return do.ChannelCredentials{
-		Status:                 1,
-		AutoDisabledAt:         gdb.Raw("NULL"),
-		AutoDisabledReason:     gdb.Raw("NULL"),
-		AutoDisabledStatusCode: gdb.Raw("NULL"),
-		AutoDisabledSource:     gdb.Raw("NULL"),
-	}
+	data := credentialAutoDisableCleared()
+	data.Status = 1
+	return data
 }
 
 // RestoreCostQueryDisabledCredentials restores only credentials that were

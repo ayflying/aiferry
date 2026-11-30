@@ -267,13 +267,8 @@ func (s *sChannel) SetCredentialStatus(ctx context.Context, channelID, credentia
 		return err
 	}
 	previousStatus := credential.Status
-	data := do.ChannelCredentials{
-		Status:                 boolStatus(input.Status),
-		AutoDisabledAt:         gdb.Raw("NULL"),
-		AutoDisabledReason:     gdb.Raw("NULL"),
-		AutoDisabledStatusCode: gdb.Raw("NULL"),
-		AutoDisabledSource:     gdb.Raw("NULL"),
-	}
+	data := credentialAutoDisableCleared()
+	data.Status = boolStatus(input.Status)
 	if _, err = dao.ChannelCredentials.Ctx(ctx).Where(do.ChannelCredentials{Id: credential.Id}).Data(data).Update(); err != nil {
 		return gerror.Wrap(err, "update channel credential status")
 	}
@@ -706,6 +701,25 @@ func (s *sChannel) encryptOptionalCredentialKey(value *string) (string, error) {
 		return "", nil
 	}
 	return s.app.Secrets.Encrypt(plainText)
+}
+
+// credentialAutoDisableCleared 返回「解除自动禁用」的更新字段。
+//
+// SQLite（open worker 使用内置 schema.sql）把 auto_disabled_status_code 建成
+// NOT NULL DEFAULT 0，写 NULL 会触发约束失败；MySQL 允许 NULL，用 NULL 才能
+// 让 CredentialView.AutoDisabledStatusCode 保持「无状态码」。两条部署路径都要
+// 能正常恢复，因此按驱动类型选值，避免同一段清理逻辑在两个数据库上表现不同。
+func credentialAutoDisableCleared() do.ChannelCredentials {
+	var statusCode any = gdb.Raw("NULL")
+	if dao.ChannelCredentials.DB().GetConfig().Type == "sqlite" {
+		statusCode = 0
+	}
+	return do.ChannelCredentials{
+		AutoDisabledAt:         gdb.Raw("NULL"),
+		AutoDisabledReason:     gdb.Raw("NULL"),
+		AutoDisabledStatusCode: statusCode,
+		AutoDisabledSource:     gdb.Raw("NULL"),
+	}
 }
 
 func credentialView(row credentialRow, config channeltype.CostConfig) CredentialView {

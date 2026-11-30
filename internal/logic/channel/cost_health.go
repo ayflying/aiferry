@@ -76,9 +76,9 @@ func upstreamHTTPStatus(message string) int {
 // costQuerySkipAutoDisable 判断该适配器是否跳过自动禁用判定。
 //
 // WorkBuddy 渠道的推理密钥是登录换来的 accessToken，过期后积分接口同样返回
-// 401；但这个 token 会由平台登录链路自动续期，把账号密钥（以及背后的整条渠道）
-// 禁用掉反而会让用户「明明登录着却用不了」，收益为负。它仍然照常记录错误与
-// 取消余额快照，只是不参与禁用判定。
+// 401；该令牌可在管理端对原凭据「重新登录」刷新，把账号密钥（以及背后的整条
+// 渠道）禁用掉反而会让用户「明明登录着却用不了」，收益为负。它仍然照常记录
+// 错误与取消余额快照，只是不参与禁用判定。
 func costQuerySkipAutoDisable(adapter string) bool {
 	return adapter == channeltype.AdapterWorkBuddy
 }

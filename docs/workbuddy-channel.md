@@ -67,7 +67,9 @@
 - 打开上游密钥抽屉前会先加载渠道类型能力配置；管理员首次直接进入渠道列表也能识别平台登录，无需先访问渠道类型页。加载失败或找不到对应类型时明确报错且不打开抽屉，重试会重新加载，避免误退到手动输入 token。
 - 登录由渠道类型的 `login.adapter=external_link`、`platform=workbuddy`、`prefixPath=/plugin` 声明，不在通用组件中硬编码微信登录。
 - 官方链路：`POST /v2/plugin/auth/state?platform=workbuddy` 获取 state/authUrl；`GET /v2/plugin/auth/token?state=...` 的业务码 11217 表示等待，0 表示完成。完成票据只能消费一次。
-- 目前不自动刷新令牌；令牌失效后重新登录添加密钥，再删除失效密钥。手动输入仍只填 accessToken，不带 Bearer 前缀。
+- 令牌过期不再需要「删掉失效密钥再加一条」：密钥列表对每一条凭据提供「重新登录」，用新登录换到的 accessToken 原地覆盖该凭据（`api_key_cipher`、`key_hash`、`key_prefix` 一起更新），凭据 ID、备注、管理密钥与历史用量关联都保留。若该凭据此前被**自动禁用**（`auto_disabled_at` 非空），重新登录成功后会自动恢复启用并清理自动禁用字段；管理员**手动禁用**的凭据只换令牌、保持禁用。
+- 重新登录的会话归属记在 Redis（`aiferry:external-login:<state 哈希>`，10 分钟）：外链 state 由平台生成，本身不带本地信息，必须由服务端记住「这次登录成功后更新哪一条凭据」，不能靠前端回传。外链登录无法在登录前验证原账号身份，界面会提示「请使用原账号登录」；若新账号在本渠道已存在另一条凭据，唯一约束会拦下并提示直接使用原凭据，两条凭据都不会被改动。
+- 尚未实现真正的自动续期：令牌仍由平台按登录有效期控制，到期后在管理端对原凭据重新登录即可刷新。手动输入仍只填 accessToken，不带 Bearer 前缀。
 - 已验证聊天请求只需 Authorization；无需新增 UID/Domain 凭据字段。WorkBuddy 的非流式上游请求返回空体 400，因此声明 `protocol.forceUpstreamStream=true`，由网关将流式结果聚合回非流式响应。
 
 - 渠道类型同时声明 `protocol.chatCompletionsOnly=true`，正式转发及自动测试优先使用 Chat Completions，不将聊天模型回退到 Responses/Embeddings。渠道测试即使关闭界面流式选项，也遵守 `forceUpstreamStream` 发送流式聊天请求并解析 SSE 用量。旧版本测试忽略此约束，非流式失败后可能显示最后一次 Embeddings 的“embedding model not found”，不能据此认定聊天模型不存在。
