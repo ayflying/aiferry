@@ -114,8 +114,8 @@ func TestComboHealthIsolationAndConcurrency(t *testing.T) {
 		t.Fatal(e)
 	}
 	row = read(modelIDs[0], keyIDs[0])
-	if row.HealthScore != 5 || row.CooldownUntil != nil {
-		t.Fatalf("恢复应5分且清冷却: %+v", row)
+	if row.HealthScore != ModelHealthMaxScore || row.CooldownUntil != nil {
+		t.Fatalf("探测通过应恢复到满分并清冷却: %+v", row)
 	}
 	bad := failure
 	bad.ChannelID = channelID + 1000000

@@ -161,6 +161,34 @@ function changePageSize(value: number | string) {
   page.value = 1
 }
 
+// refreshModelHealth 只合并健康相关字段，不重置分页、不替换选中的模型，
+// 因此可以在单模型测试结束后立即调用，让「0 分 / 隔离中」当场变成恢复后的分数。
+// 测试失败同样会改变健康分与隔离状态，所以成功和失败都要刷新。
+async function refreshModelHealth() {
+  if (!props.channel) return
+  try {
+    const latest = await apiGet<ChannelModel[]>(`/channels/${props.channel.id}/models`)
+    const health = new Map(latest.map((item) => [item.id, item]))
+    models.value = models.value.map((item) => {
+      const fresh = health.get(item.id)
+      if (!fresh) return item
+      return {
+        ...item,
+        healthScore: fresh.healthScore,
+        autoDisabled: fresh.autoDisabled,
+        autoDisabledAt: fresh.autoDisabledAt,
+        autoDisabledReason: fresh.autoDisabledReason,
+        credentialHealth: fresh.credentialHealth,
+      }
+    })
+    if (selectedModelID.value && !models.value.some((item) => item.id === selectedModelID.value)) {
+      selectedModelID.value = models.value[0]?.id
+    }
+  } catch {
+    // 健康分刷新失败不影响测试结论本身：下次打开弹窗或批量测试结束时会重新加载。
+  }
+}
+
 async function runTest(model: ChannelModel, quiet = false) {
   // 手动测试只锁定当前模型；其他模型可以并行测试，避免单个慢模型阻塞整个列表。
   if (isTesting(model)) return
@@ -204,6 +232,9 @@ async function runTest(model: ChannelModel, quiet = false) {
     if (!quiet) showError(message, `${model.publicName} 测试失败`)
   } finally {
     finishTesting(model)
+    // 单模型测试（含失败）会改变健康分与隔离状态，当场刷新，避免弹窗继续显示旧分数。
+    // 批量测试在收尾统一 loadModels，这里跳过以免每个模型都多打一次接口。
+    if (!quiet) await refreshModelHealth()
   }
 }
 

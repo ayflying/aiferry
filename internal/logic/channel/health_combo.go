@@ -45,8 +45,8 @@ func comboRecoveryDue(healthScore int, cooldownUntil, now *gtime.Time) bool {
 // channel_models.auto_disabled_at 不再被写入，只按模型级标记扫描的
 // runModelRecoveryChecks 因此永远扫不到行，自动测试与解禁模型实际空转。
 // 这里按组合口径补齐。冷却时间本身就是节流：测试失败会把健康分重新归零并刷新冷却，
-// 测试成功则由 TestModel 加 5 分并清空冷却（见 BumpComboHealthScore 与
-// changeComboHealth）。
+// 测试成功则由 TestModel 把该组合直接恢复到满分并清空冷却（见 BumpComboHealthScore
+// 与 changeComboHealth）。
 func (s *sChannel) runComboRecoveryChecks(ctx context.Context) {
 	candidates, err := s.loadComboRecoveryCandidates(ctx)
 	if err != nil {

@@ -23,6 +23,12 @@ func (s *sSystem) ApplyModelHealthScore(ctx context.Context, settings adminapi.S
 		return false, nil
 	}
 	success := input.Status >= 200 && input.Status < 300 && input.Message == "" && !input.TimedOut && !input.Committed
+	if !success && IsContentGateFailure(input.Message) {
+		// 上游内容/客户端门禁拒绝（典型是 WorkBuddy 的 code=11128）与密钥是否可用
+		// 无关：同一把密钥换一份请求就能通过，计入健康分会把可用账号扣到隔离，
+		// 一次批量测试就能让整个渠道「暂无可用组合」。这类失败只记账、不评分。
+		return false, nil
+	}
 	delta := -modelHealthFailurePenalty(input)
 	dailyQuota := false
 	if input.Status == http.StatusTooManyRequests && !input.Committed {
@@ -184,9 +190,18 @@ func (s *sSystem) updateModelHealthProjection(ctx context.Context, model entity.
 	return err
 }
 
-// BumpComboHealthScore 测试成功只恢复实际测试的组合，不触碰其他凭证。
+// BumpComboHealthScore 在「模型 × 密钥」探测通过后恢复该组合，只作用于实测的这一对。
+//
+// 语义是「探测通过即恢复满分」，不是加分。旧实现按 delta（+5）缓慢爬升会形成死锁：
+// 组合被扣到 0 分隔离后按 5 分递增，仍远低于路由加权阈值（ModelHealthWeightThreshold
+// 80），在 candidateWeight 里只剩约 6% 权重，几乎拿不到流量；没有流量就只能继续靠
+// 转发成功爬分，而每次成功也只加 1–5 分。结果就是「测试明明成功、分数却一直上不去、
+// 渠道始终用不了」（2026-12-01 生产反馈）。
+//
+// 探测通过是这把密钥当前可用的直接证据，因此直接把组合恢复到满分并清空冷却；
+// delta 参数由生成的服务接口保留以兼容既有调用，这里只取它与满分中较大的那个。
 func (s *sSystem) BumpComboHealthScore(ctx context.Context, modelID, credentialID uint64, delta int) error {
-	return s.changeComboHealth(ctx, 0, modelID, credentialID, max(0, delta), true, false)
+	return s.changeComboHealth(ctx, 0, modelID, credentialID, max(ModelHealthMaxScore, delta), true, false)
 }
 
 // ResetModelHealthScore 是人工整模型重置，明确覆盖该模型的全部组合。
