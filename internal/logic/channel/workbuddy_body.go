@@ -12,7 +12,7 @@ import (
 // WorkBuddy 请求兼容逻辑移植自 dsh-connect-workbuddy（MIT，Copyright 2026 LaoDing）。
 // 固定参考提交：4cdba8a37b277a465b754328737f580254552d34。
 // src/upstream.ts: ensureSystemHead / neutralizeChannelFingerprints。
-// 来源、范围和更新步骤见 docs/workbuddy-compatibility.md；许可证见 THIRD_PARTY_NOTICES.md。
+// 来源、范围和更新步骤见 docs/workbuddy-channel.md；许可证见 THIRD_PARTY_NOTICES.md。
 const workBuddyFallbackSystemPrompt = "You are a helpful assistant."
 
 var workBuddyChannelOpenings = []string{

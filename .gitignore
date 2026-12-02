@@ -31,3 +31,8 @@ frontend/dist/
 *.tsbuildinfo
 
 node_modules/
+.cg/
+.agents/worktrees/
+.tmp-*.png
+Microsoft/
+

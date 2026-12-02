@@ -14,8 +14,8 @@ AiFerry（AI 摆渡）是基于 GoFrame v2 和 Vue 3 的 OpenAI 兼容中转管�
 - 渠道模型定时关闭：按「渠道 × 模型」配置星期与时段，关闭期间自动从路由摘除（见 `docs/model-closed-windows.md`）
 - 渠道并发限制：按「渠道 × 密钥」隔离的转发并发上限，满额先换空闲密钥再排队等待（见 `docs/channel-concurrency-limit.md`）
 - 渠道组织 / 项目标识：仅 OpenAI 官方渠道展示，转发时注入 `OpenAI-Organization` / `OpenAI-Project` 头，成本查询按 `project_ids` 过滤（见 `docs/channel-organization-identity.md`）
-- thinking 模式的思考字段原样透传：网关不回填、不改写请求历史与响应内容（历史实现见 `docs/reasoning-echo.md`）
-- 正文污染守卫：上游把思考块（`<thinking>` 包裹）或客户端工具协议标记（`<tool_result>`、DSML）写进正文时，思考块搬回 `reasoning_content`，协议标记判定为上游坏响应不交付（见 `docs/reasoning-echo.md`）
+- thinking 模式的思考字段原样透传：网关不回填、不改写请求历史与响应内容（见 `docs/reasoning-echo.md`）
+- 正文污染守卫：上游把客户端内部协议标记（`<tool_result>`、`<tool_calls>`、DSML、`<summary>` 信封）写进正文时，判定为上游坏响应不交付并交回候选重试（见 `docs/reasoning-echo.md`）
 - 展示货币统一换算：跨币种渠道的费用与余额合并成一个币种显示，汇率可自动抓取或人工指定（见 `docs/currency-display.md`）
 - OpenAI 官方、Sub2API 和自定义 JSON 费用查询
 - Casdoor OAuth2 登录和 Redis Session
@@ -83,11 +83,11 @@ pnpm --dir frontend run test:run
 pnpm --dir frontend run build
 ```
 
-DAO、DO、entity 与服务接口必须使用 GoFrame 生成工具生成，禁止手工修改。需要数据库的迁移或集成验证应使用隔离测试数据库，不使用生产凭据。本机单元测试不等于生产验收。
+DAO、DO、entity 必须使用 `gf gen dao` 生成，禁止手工修改。需要数据库的迁移或集成验证应使用隔离测试数据库，不使用生产凭据。本机单元测试不等于生产验收。
 
 ## 运行
 
-生产运行使用 GitHub Container Registry 中的已发布镜像，不在运行服务器重新构建：
+生产运行使用 Docker Hub 中的已发布镜像（`docker.io/ayflying/aiferry:<版本>`），不在运行服务器重新构建：
 
 ```bash
 docker compose pull aiferry
@@ -108,14 +108,12 @@ docker compose --profile local up -d
 
 基础测试通过后，仅暂存本次改动（含手动递增的 `VERSION`），创建中文提交并推送 `main`。正式版本由 GitHub Actions CI 自动构建，发布版本标签和 `latest`；镜像凭据由 CI Secrets 管理，不得写入仓库或 `.env`。
 
-`hack/release.ps1` 是历史远程发布脚本，当前常规流程不使用。CI 成功不代表生产容器已经更新；生产部署与健康检查是独立验收步骤，需明确授权。
+CI 成功不代表生产容器已经更新；生产部署与健康检查是独立验收步骤，需明确授权。
 
 ## 测试
 
 - Go 单元检查：`go test ./...`
 - Vue 类型检查、Vitest 和生产构建：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend run test:run`、`pnpm --dir frontend run build`
-- Casdoor 脱敏冒烟：`sh hack/smoke-auth.sh`
-- Playwright 桌面与移动验收：在 Playwright 容器中执行 `npm run test:e2e`
 
 项目参考 [QuantumNous/new-api](https://github.com/QuantumNous/new-api) 和 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的协议与产品边界，不复制其 AGPL-3.0 实现代码。
 

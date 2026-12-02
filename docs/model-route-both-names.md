@@ -1,8 +1,8 @@
 # 模型名字：映射名与上游原始名双入口路由
 
-从 `v2.10.0` 开始，渠道「模型映射」里配置的上游模型名和映射后的公开名称都可以直接作为请求体 `model` 字段的值来路由。例如：
+渠道「模型映射」里配置的上游模型名和映射后的公开名称都可以直接作为请求体 `model` 字段的值来路由。例如：
 
-- `open-codeZen` 渠道里 `mimo-v2.6-flash-free` → `free`
+- 某渠道里 `mimo-v2.6-flash-free` → `free`
 - 同渠道 `space-bunny-free` → `free`
 
 请求 `free`、`mimo-v2.6-flash-free`、`space-bunny-free` 三个字符串都可以成功路由到同一批候选，计费和上游请求仍按候选的公开名（`free`）执行。
