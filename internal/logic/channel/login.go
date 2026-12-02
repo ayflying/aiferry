@@ -50,11 +50,6 @@ func (s *sChannel) StartChannelLogin(ctx context.Context, channelID uint64, inpu
 	if config.Login.Adapter == channeltype.AdapterLoginCodexDevice {
 		return s.startCodexLogin(ctx, channel, credentialID)
 	}
-	if config.Login.Adapter == channeltype.AdapterLoginAntigravityBridge {
-		// 桥接登录不需要预选凭据：账号由用来认证的那把桥接令牌决定；
-		// 重新登录时按 credentialID 精确取那一行的令牌。
-		return s.startAntigravityBridgeLogin(ctx, channel, credentialID)
-	}
 	// 外链登录由平台页面自己完成授权，state 由平台生成。刷新已有凭据时必须在
 	// 申请地址阶段就把「要更新哪一条凭据」写进服务端会话，否则轮询换票后
 	// 只能新增一条新凭据，达不到刷新过期账号的目的。
@@ -112,11 +107,6 @@ func (s *sChannel) PollChannelLogin(ctx context.Context, channelID uint64, input
 	if config.Login.Adapter == channeltype.AdapterLoginCodexDevice {
 		return s.pollCodexLogin(ctx, channel, state)
 	}
-	if config.Login.Adapter == channeltype.AdapterLoginAntigravityBridge {
-		// 回环回调落在管理员本机，桥接等不到「自动完成」，所以没有可轮询的状态：
-		// 管理员提交回调地址后才算完成，见 CompleteChannelLogin。
-		return ChannelLoginResult{}, gerror.New("该渠道的登录需要提交浏览器授权后的回调地址，不能轮询等结果")
-	}
 	// 先判断是否是对原凭据的重新登录：已完成时直接回放结果，不再请求平台。
 	// 平台的一次性票据只能消费一次，二次请求会把已经成功的登录显示成失败。
 	relogin, isRelogin, err := s.externalReloginSession(ctx, channel, state)
@@ -170,7 +160,7 @@ func (s *sChannel) loginContext(ctx context.Context, channelID uint64) (entity.C
 		return entity.Channels{}, channeltype.Config{}, err
 	}
 	switch config.Login.Adapter {
-	case channeltype.AdapterLoginExternalLink, channeltype.AdapterLoginCodexDevice, channeltype.AdapterLoginAntigravityBridge:
+	case channeltype.AdapterLoginExternalLink, channeltype.AdapterLoginCodexDevice:
 	default:
 		return entity.Channels{}, channeltype.Config{}, gerror.Newf("渠道类型 %s 不支持登录，请手工填写密钥", channel.Type)
 	}

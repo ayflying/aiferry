@@ -33,19 +33,3 @@ func TestMySQLDSNUsesBeijingStorageLocation(t *testing.T) {
 		t.Fatalf("MySQLDSN() = %q, must not change the database session timezone", dsn)
 	}
 }
-
-func TestLoadReadsAgyBridgeProvisionSecret(t *testing.T) {
-	t.Setenv("MYSQL_PASSWORD", "test-password")
-	t.Setenv("CASDOOR_ENDPOINT", "https://casdoor.example.test")
-	t.Setenv("CASDOOR_CLIENT_ID", "test-client")
-	t.Setenv("CASDOOR_CLIENT_SECRET", "test-secret")
-	t.Setenv("AGY_BRIDGE_PROVISION_SECRET", "  secret-value-for-bridge-provisioning  ")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if cfg.AgyBridgeProvisionSecret != "secret-value-for-bridge-provisioning" {
-		t.Fatalf("AgyBridgeProvisionSecret = %q", cfg.AgyBridgeProvisionSecret)
-	}
-}

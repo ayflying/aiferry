@@ -54,9 +54,6 @@ type App struct {
 	// Cluster 汇总角色与节点间通信参数。未设置任何集群变量时 Role 为 master，
 	// 行为与旧版单机形态一致。
 	Cluster Cluster
-	// AgyBridgeProvisionSecret 是 AiFerry 后端向 Antigravity 桥接签发新账号的独立共享密钥。
-	// 仅 AiFerry 后端在「新建 Antigravity 账号」时使用，与单账号桥接令牌相互独立。
-	AgyBridgeProvisionSecret string
 }
 
 func Load() (App, error) {
@@ -96,7 +93,6 @@ func Load() (App, error) {
 		PayloadLogMaxFiles:       envInt("PAYLOAD_LOG_MAX_FILES", 9999),
 		PayloadLogMaxBytes:       envInt64("PAYLOAD_LOG_MAX_BYTES", 512<<20),
 		Cluster:                  cluster,
-		AgyBridgeProvisionSecret: strings.TrimSpace(os.Getenv("AGY_BRIDGE_PROVISION_SECRET")),
 	}
 	// 子节点不连 MySQL 与 Casdoor，这两组变量只对主节点强制。
 	if role == RoleMaster {

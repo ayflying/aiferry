@@ -61,7 +61,6 @@ export const QUOTA_ADAPTER_OPTIONS: ConfigOption[] = [
   { value: 'opencode_go_usage', label: 'OpenCode Go 用量' },
   { value: 'volcengine_afp', label: '火山方舟 AFP' },
   { value: 'codex_usage', label: 'Codex 套餐用量' },
-  { value: 'antigravity_usage', label: 'Antigravity 订阅额度' },
 ]
 
 export const AUDIO_ADAPTER_OPTIONS: ConfigOption[] = [
@@ -176,8 +175,7 @@ export function quotaDetailLocked(config: TypeConfigRecord): boolean {
   return (
     adapter === 'opencode_go_usage' ||
     adapter === 'volcengine_afp' ||
-    adapter === 'codex_usage' ||
-    adapter === 'antigravity_usage'
+    adapter === 'codex_usage'
   )
 }
 
