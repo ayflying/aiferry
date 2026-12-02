@@ -8,9 +8,6 @@ import (
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	adminapi "github.com/yunloli/aiferry/api/admin"
-	"github.com/yunloli/aiferry/internal/dao"
-	"github.com/yunloli/aiferry/internal/model/do"
-	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 const (
@@ -31,27 +28,9 @@ func DefaultRequestFirewallSettings() adminapi.RequestFirewallSettingsInput {
 }
 
 func (s *sSystem) GetRequestFirewallSettings(ctx context.Context) (adminapi.RequestFirewallSettingsInput, error) {
-	if cached, err := s.app.Redis.Get(ctx, requestFirewallCacheKey).Bytes(); err == nil {
-		if settings, decodeErr := decodeRequestFirewallSettings(cached); decodeErr == nil {
-			return settings, nil
-		}
-	}
-
-	var row entity.SystemSettings
-	if err := dao.SystemSettings.Ctx(ctx).Where(do.SystemSettings{SettingKey: requestFirewallSettingsKey}).Scan(&row); err != nil && !isNoRowsError(err) {
-		return adminapi.RequestFirewallSettingsInput{}, gerror.Wrap(err, "load request firewall settings")
-	}
-	if row.SettingKey == "" {
-		settings := DefaultRequestFirewallSettings()
-		_ = s.cacheRequestFirewallSettings(ctx, settings)
-		return settings, nil
-	}
-	settings, err := decodeRequestFirewallSettings([]byte(row.ValueJson))
-	if err != nil {
-		return adminapi.RequestFirewallSettingsInput{}, gerror.Wrap(err, "decode request firewall settings")
-	}
-	_ = s.cacheRequestFirewallSettings(ctx, settings)
-	return settings, nil
+	return loadCachedSetting(ctx, s, requestFirewallSettingsKey, requestFirewallCacheKey, requestFirewallCacheTTL, "request firewall settings", decodeRequestFirewallSettings, func() (adminapi.RequestFirewallSettingsInput, bool, error) {
+		return DefaultRequestFirewallSettings(), true, nil
+	})
 }
 
 func (s *sSystem) UpdateRequestFirewallSettings(ctx context.Context, input adminapi.RequestFirewallSettingsInput) (adminapi.RequestFirewallSettingsInput, error) {
@@ -59,33 +38,7 @@ func (s *sSystem) UpdateRequestFirewallSettings(ctx context.Context, input admin
 	if err != nil {
 		return adminapi.RequestFirewallSettingsInput{}, err
 	}
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return adminapi.RequestFirewallSettingsInput{}, gerror.Wrap(err, "encode request firewall settings")
-	}
-	result, err := dao.SystemSettings.Ctx(ctx).
-		Where(do.SystemSettings{SettingKey: requestFirewallSettingsKey}).
-		Data(do.SystemSettings{ValueJson: string(encoded)}).
-		Update()
-	if err != nil {
-		return adminapi.RequestFirewallSettingsInput{}, gerror.Wrap(err, "update request firewall settings")
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		if _, err = dao.SystemSettings.Ctx(ctx).Data(do.SystemSettings{SettingKey: requestFirewallSettingsKey, ValueJson: string(encoded)}).Insert(); err != nil {
-			return adminapi.RequestFirewallSettingsInput{}, gerror.Wrap(err, "create request firewall settings")
-		}
-	}
-	_ = s.app.Redis.Del(ctx, requestFirewallCacheKey).Err()
-	_ = s.cacheRequestFirewallSettings(ctx, settings)
-	return settings, nil
-}
-
-func (s *sSystem) cacheRequestFirewallSettings(ctx context.Context, settings adminapi.RequestFirewallSettingsInput) error {
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	return s.app.Redis.Set(ctx, requestFirewallCacheKey, encoded, requestFirewallCacheTTL).Err()
+	return saveCachedSetting(ctx, s, requestFirewallSettingsKey, requestFirewallCacheKey, requestFirewallCacheTTL, "request firewall settings", settings)
 }
 
 func decodeRequestFirewallSettings(value []byte) (adminapi.RequestFirewallSettingsInput, error) {

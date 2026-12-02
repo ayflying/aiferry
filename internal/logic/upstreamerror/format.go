@@ -50,7 +50,8 @@ func formatValue(value gjson.Result) string {
 	}
 }
 
-func clean(value string) string {
+// Clean 折叠空白并脱敏 Bearer / sk- 凭据片段，供日志与错误信息复用。
+func Clean(value string) string {
 	value = strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 	for _, marker := range []string{"Bearer ", "bearer ", "sk-"} {
 		if index := strings.Index(value, marker); index >= 0 {
@@ -58,6 +59,10 @@ func clean(value string) string {
 		}
 	}
 	return value
+}
+
+func clean(value string) string {
+	return Clean(value)
 }
 
 func trim(value string) string {

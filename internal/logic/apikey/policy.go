@@ -158,24 +158,6 @@ func uniqueIDs(values []uint64) []uint64 {
 	return result
 }
 
-func contains(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
-}
-
-func containsID(values []uint64, target uint64) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
-}
-
 func cacheKey(hash string) string {
 	return "aiferry:api-key:" + hash
 }

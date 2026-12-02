@@ -11,19 +11,17 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
+
+	relaysvc "github.com/yunloli/aiferry/internal/logic/relay"
 )
 
-// 各端点的请求体上限（字节）。控制器层会先把整个请求体同步缓冲进内存再交给
-// relay 层，因此上限只能在这里声明：io.LimitReader 只会静默截断，
-// 截断后的内容不是合法 JSON，会把「请求体过大」伪装成难以定位的解析错误。
-//
+// 各端点的请求体上限（字节），直接引用 relay 包的单一定义，避免上下游口径漂移。
 // 这些值必须小于 GoFrame 的 server.clientMaxBodySize（config.yaml 中配置为 96MiB）。
-// GoFrame 默认上限是 8MiB，一旦小于这里就会在控制器读取前先拦掉请求。
 const (
-	maxChatRequestBodyLimit   = 32 << 20
-	maxAudioRequestBodyLimit  = 24 << 20
-	maxImagesRequestBodyLimit = 32 << 20
-	maxVideoRequestBodyLimit  = 64 << 20
+	maxChatRequestBodyLimit   = relaysvc.MaxChatRequestBodyLimit
+	maxAudioRequestBodyLimit  = relaysvc.MaxAudioRequestBodyLimit
+	maxImagesRequestBodyLimit = relaysvc.MaxImagesRequestBodyLimit
+	maxVideoRequestBodyLimit  = relaysvc.MaxVideoRequestBodyLimit
 )
 
 // errBodyLimitExceeded 用于超限时的日志，便于按日志检索这一类拒绝。

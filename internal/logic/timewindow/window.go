@@ -77,16 +77,7 @@ func Normalize(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if window.IsZero() {
-		return "", nil
-	}
-	window.Weekdays = normalizeWeekdays(window.Weekdays)
-	window.Ranges = normalizeRanges(window.Ranges)
-	encoded, err := json.Marshal(window)
-	if err != nil {
-		return "", fmt.Errorf("时间窗 JSON 编码失败：%w", err)
-	}
-	return string(encoded), nil
+	return NormalizeWindow(window)
 }
 
 // NormalizeWindow 校验并归一化一个已解析的时间窗，返回存储用 JSON。

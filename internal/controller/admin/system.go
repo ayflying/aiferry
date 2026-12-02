@@ -40,7 +40,7 @@ func (c *Controller) systemInfo(r *ghttp.Request) {
 		"database":   "mysql",
 		"cache":      "redis",
 		"apiVersion": "v1",
-		"version":    buildinfo.Version,
+		"version":    buildinfo.RuntimeVersion(),
 		"revision":   buildinfo.Revision,
 	}, nil)
 }

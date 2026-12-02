@@ -10,9 +10,6 @@ import (
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	adminapi "github.com/yunloli/aiferry/api/admin"
-	"github.com/yunloli/aiferry/internal/dao"
-	"github.com/yunloli/aiferry/internal/model/do"
-	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 const (
@@ -50,50 +47,14 @@ func DefaultSensitiveWordSettings() adminapi.SensitiveWordSettingsInput {
 }
 
 func (s *sSystem) GetSensitiveWordSettings(ctx context.Context) (adminapi.SensitiveWordSettingsInput, error) {
-	if cached, err := s.app.Redis.Get(ctx, sensitiveWordCacheKey).Bytes(); err == nil {
-		if settings, decodeErr := decodeSensitiveWordSettings(cached); decodeErr == nil {
-			return settings, nil
-		}
-	}
-
-	var row entity.SystemSettings
-	if err := dao.SystemSettings.Ctx(ctx).Where(do.SystemSettings{SettingKey: sensitiveWordSettingsKey}).Scan(&row); err != nil && !isNoRowsError(err) {
-		return adminapi.SensitiveWordSettingsInput{}, gerror.Wrap(err, "load sensitive word settings")
-	}
-	if row.SettingKey == "" {
-		settings := DefaultSensitiveWordSettings()
-		_ = s.cacheSensitiveWordSettings(ctx, settings)
-		return settings, nil
-	}
-	settings, err := decodeSensitiveWordSettings([]byte(row.ValueJson))
-	if err != nil {
-		return adminapi.SensitiveWordSettingsInput{}, gerror.Wrap(err, "decode sensitive word settings")
-	}
-	_ = s.cacheSensitiveWordSettings(ctx, settings)
-	return settings, nil
+	return loadCachedSetting(ctx, s, sensitiveWordSettingsKey, sensitiveWordCacheKey, sensitiveWordCacheTTL, "sensitive word settings", decodeSensitiveWordSettings, func() (adminapi.SensitiveWordSettingsInput, bool, error) {
+		return DefaultSensitiveWordSettings(), true, nil
+	})
 }
 
 func (s *sSystem) UpdateSensitiveWordSettings(ctx context.Context, input adminapi.SensitiveWordSettingsInput) (adminapi.SensitiveWordSettingsInput, error) {
 	settings := normalizeSensitiveWordSettings(input)
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return adminapi.SensitiveWordSettingsInput{}, gerror.Wrap(err, "encode sensitive word settings")
-	}
-	result, err := dao.SystemSettings.Ctx(ctx).
-		Where(do.SystemSettings{SettingKey: sensitiveWordSettingsKey}).
-		Data(do.SystemSettings{ValueJson: string(encoded)}).
-		Update()
-	if err != nil {
-		return adminapi.SensitiveWordSettingsInput{}, gerror.Wrap(err, "update sensitive word settings")
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		if _, err = dao.SystemSettings.Ctx(ctx).Data(do.SystemSettings{SettingKey: sensitiveWordSettingsKey, ValueJson: string(encoded)}).Insert(); err != nil {
-			return adminapi.SensitiveWordSettingsInput{}, gerror.Wrap(err, "create sensitive word settings")
-		}
-	}
-	_ = s.app.Redis.Del(ctx, sensitiveWordCacheKey).Err()
-	_ = s.cacheSensitiveWordSettings(ctx, settings)
-	return settings, nil
+	return saveCachedSetting(ctx, s, sensitiveWordSettingsKey, sensitiveWordCacheKey, sensitiveWordCacheTTL, "sensitive word settings", settings)
 }
 
 func (s *sSystem) CheckSensitivePrompt(ctx context.Context, endpoint string, body []byte) error {
@@ -119,14 +80,6 @@ func IsSensitiveWordBlocked(err error) bool {
 
 func IsImageInputDisabled(err error) bool {
 	return errors.Is(err, ErrImageInputDisabled)
-}
-
-func (s *sSystem) cacheSensitiveWordSettings(ctx context.Context, settings adminapi.SensitiveWordSettingsInput) error {
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	return s.app.Redis.Set(ctx, sensitiveWordCacheKey, encoded, sensitiveWordCacheTTL).Err()
 }
 
 func decodeSensitiveWordSettings(value []byte) (adminapi.SensitiveWordSettingsInput, error) {

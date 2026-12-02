@@ -3,15 +3,23 @@ package buildinfo
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
+
+func resetRuntimeVersionCache() {
+	runtimeVersionOnce = sync.Once{}
+	cachedVersion = ""
+}
 
 func TestRuntimeVersionReadsPackagedVersionFile(t *testing.T) {
 	originalPath := versionFilePath
 	originalVersion := Version
+	resetRuntimeVersionCache()
 	t.Cleanup(func() {
 		versionFilePath = originalPath
 		Version = originalVersion
+		resetRuntimeVersionCache()
 	})
 
 	versionFilePath = filepath.Join(t.TempDir(), "VERSION")
@@ -28,9 +36,11 @@ func TestRuntimeVersionReadsPackagedVersionFile(t *testing.T) {
 func TestRuntimeVersionFallsBackWhenVersionFileUnavailable(t *testing.T) {
 	originalPath := versionFilePath
 	originalVersion := Version
+	resetRuntimeVersionCache()
 	t.Cleanup(func() {
 		versionFilePath = originalPath
 		Version = originalVersion
+		resetRuntimeVersionCache()
 	})
 
 	versionFilePath = filepath.Join(t.TempDir(), "missing")

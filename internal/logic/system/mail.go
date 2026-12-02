@@ -135,19 +135,7 @@ func (s *sSystem) loadStoredMailSettings(ctx context.Context) (storedMailSetting
 }
 
 func (s *sSystem) saveMailSettings(ctx context.Context, value string) error {
-	result, err := dao.SystemSettings.Ctx(ctx).
-		Where(do.SystemSettings{SettingKey: mailSettingsKey}).
-		Data(do.SystemSettings{ValueJson: value}).
-		Update()
-	if err != nil {
-		return gerror.Wrap(err, "update mail settings")
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		if _, err = dao.SystemSettings.Ctx(ctx).Data(do.SystemSettings{SettingKey: mailSettingsKey, ValueJson: value}).Insert(); err != nil {
-			return gerror.Wrap(err, "create mail settings")
-		}
-	}
-	return nil
+	return upsertSettingJSON(ctx, mailSettingsKey, value, "mail settings")
 }
 
 func normalizeMailSettings(input adminapi.MailSettingsInput, current storedMailSettings) (storedMailSettings, error) {

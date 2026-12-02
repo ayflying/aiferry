@@ -22,10 +22,7 @@ import (
 	"github.com/yunloli/aiferry/internal/logic/system"
 )
 
-const (
-	maxVideoRequestBody = 64 << 20
-	videoTaskRouteTTL   = 24 * time.Hour
-)
+const videoTaskRouteTTL = 24 * time.Hour
 
 type videoAPIMode string
 
@@ -122,7 +119,7 @@ func (s *sRelay) CreateVideos(ctx context.Context, incomingHeaders http.Header, 
 }
 
 func (s *sRelay) createVideo(ctx context.Context, incomingHeaders http.Header, body []byte, key apikey.AuthKey, mode videoAPIMode) (int, []byte, http.Header, error) {
-	if len(body) > maxVideoRequestBody {
+	if len(body) > MaxVideoRequestBodyLimit {
 		return 0, nil, nil, gerror.New("video request body exceeds 64 MiB")
 	}
 	requestedModel, err := videoRequestedModel(body, incomingHeaders.Get("Content-Type"))
@@ -434,11 +431,11 @@ func (s *sRelay) callVideoUpstream(ctx context.Context, method, target string, i
 		return videoUpstreamResult{err: gerror.Wrap(err, "call video upstream")}
 	}
 	defer resp.Body.Close()
-	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxVideoRequestBody+1))
+	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, MaxVideoRequestBodyLimit+1))
 	if readErr != nil {
 		return videoUpstreamResult{status: resp.StatusCode, err: gerror.Wrap(readErr, "read video upstream response")}
 	}
-	if len(responseBody) > maxVideoRequestBody {
+	if len(responseBody) > MaxVideoRequestBodyLimit {
 		return videoUpstreamResult{status: resp.StatusCode, err: gerror.New("video upstream response exceeds 64 MiB")}
 	}
 	responseHeaders := resp.Header.Clone()

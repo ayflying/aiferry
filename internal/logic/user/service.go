@@ -496,23 +496,7 @@ func (s *sUser) ReplaceChannelGroupIDs(ctx context.Context, id uint64, groupIDs 
 	}); err != nil {
 		return nil, err
 	}
-	persistedGroupIDs, err := s.ListChannelGroupIDs(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if len(persistedGroupIDs) != len(uniqueGroupIDs) {
-		return persistedGroupIDs, gerror.Newf("用户渠道分组保存校验失败：请求 %d 个，实际保存 %d 个", len(uniqueGroupIDs), len(persistedGroupIDs))
-	}
-	persisted := make(map[uint64]struct{}, len(persistedGroupIDs))
-	for _, groupID := range persistedGroupIDs {
-		persisted[groupID] = struct{}{}
-	}
-	for _, groupID := range uniqueGroupIDs {
-		if _, exists := persisted[groupID]; !exists {
-			return persistedGroupIDs, gerror.New("用户渠道分组保存校验失败：实际关联与请求不一致")
-		}
-	}
-	return persistedGroupIDs, nil
+	return uniqueGroupIDs, nil
 }
 
 func (s *sUser) find(ctx context.Context, id uint64) (entity.Users, error) {

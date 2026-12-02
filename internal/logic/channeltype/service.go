@@ -228,12 +228,39 @@ type View struct {
 }
 
 type sChannelType struct {
-	builtins *config.BuiltinRegistry
-	redis    cache.Cache
+	builtins       *config.BuiltinRegistry
+	redis          cache.Cache
+	builtinConfigs map[string]Config
 }
 
 func New(builtins *config.BuiltinRegistry, store cache.Cache) *sChannelType {
-	return &sChannelType{builtins: builtins, redis: store}
+	parsed := make(map[string]Config)
+	if builtins != nil {
+		for _, item := range builtins.ChannelTypes {
+			if cfg, err := ParseConfig(item.Config); err == nil {
+				parsed[item.Code] = cfg
+			}
+		}
+	}
+	return &sChannelType{builtins: builtins, redis: store, builtinConfigs: parsed}
+}
+
+func (s *sChannelType) builtinConfig(item config.BuiltinChannelType) (Config, error) {
+	if cfg, ok := s.builtinConfigs[item.Code]; ok {
+		return cloneConfig(cfg), nil
+	}
+	return ParseConfig(item.Config)
+}
+
+func cloneConfig(cfg Config) Config {
+	if len(cfg.Endpoints) > 0 {
+		copied := make(map[string]EndpointConfig, len(cfg.Endpoints))
+		for k, v := range cfg.Endpoints {
+			copied[k] = v
+		}
+		cfg.Endpoints = copied
+	}
+	return cfg
 }
 
 func ValidateBuiltins(builtins *config.BuiltinRegistry) error {
@@ -319,7 +346,7 @@ func (s *sChannelType) List(ctx context.Context) ([]View, error) {
 func (s *sChannelType) Get(ctx context.Context, id uint64) (entity.ChannelTypes, Config, error) {
 	if item, exists := s.builtins.ChannelTypeByID(id); exists {
 		row := builtinEntity(item)
-		parsed, err := ParseConfig([]byte(row.ConfigJson))
+		parsed, err := s.builtinConfig(item)
 		return row, parsed, err
 	}
 	var row entity.ChannelTypes
@@ -360,7 +387,7 @@ func (s *sChannelType) GetByCode(ctx context.Context, code string) (entity.Chann
 	}
 	if item, exists := s.builtins.ChannelTypeByCode(code); exists {
 		row := builtinEntity(item)
-		parsed, err := ParseConfig([]byte(row.ConfigJson))
+		parsed, err := s.builtinConfig(item)
 		return row, parsed, err
 	}
 	if s.redis != nil {

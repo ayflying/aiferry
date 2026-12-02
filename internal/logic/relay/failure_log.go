@@ -8,6 +8,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yunloli/aiferry/internal/logic/upstreamerror"
 	"github.com/yunloli/aiferry/internal/logic/usage"
 )
 
@@ -101,14 +102,7 @@ func upstreamErrorDetails(body []byte, reason string) []string {
 }
 
 func redactFailureText(value string) string {
-	value = strings.TrimSpace(value)
-	value = strings.Join(strings.Fields(value), " ")
-	for _, secret := range []string{"Bearer ", "bearer ", "sk-"} {
-		if index := strings.Index(value, secret); index >= 0 {
-			value = value[:index] + secret + "***"
-		}
-	}
-	return value
+	return upstreamerror.Clean(value)
 }
 
 func truncateFailureLog(value string, limit int) string {

@@ -2,8 +2,6 @@ name: 构建集群隔离测试镜像
 
 # 仅手动构建专用测试标签，绝不改写线上 latest 或正式版本镜像。
 on:
-  push:
-    branches: [cluster-test/243]
   workflow_dispatch:
 
 permissions:

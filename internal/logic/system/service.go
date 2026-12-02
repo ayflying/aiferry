@@ -12,10 +12,7 @@ import (
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	adminapi "github.com/yunloli/aiferry/api/admin"
-	"github.com/yunloli/aiferry/internal/dao"
 	"github.com/yunloli/aiferry/internal/logic/app"
-	"github.com/yunloli/aiferry/internal/model/do"
-	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 const (
@@ -71,25 +68,10 @@ func DefaultResilienceSettings() adminapi.SystemResilienceSettingsInput {
 }
 
 func (s *sSystem) Get(ctx context.Context) (adminapi.SystemResilienceSettingsInput, error) {
-	if cached, err := s.app.Redis.Get(ctx, resilienceCacheKey).Bytes(); err == nil {
-		if settings, decodeErr := decodeSettings(cached); decodeErr == nil {
-			return settings, nil
-		}
-	}
-
-	var row entity.SystemSettings
-	if err := dao.SystemSettings.Ctx(ctx).Where(do.SystemSettings{SettingKey: resilienceSettingsKey}).Scan(&row); err != nil && !isNoRowsError(err) {
-		return adminapi.SystemResilienceSettingsInput{}, gerror.Wrap(err, "load channel resilience settings")
-	}
-	if row.SettingKey == "" {
-		return s.Update(ctx, DefaultResilienceSettings())
-	}
-	settings, err := decodeSettings([]byte(row.ValueJson))
-	if err != nil {
-		return adminapi.SystemResilienceSettingsInput{}, gerror.Wrap(err, "decode channel resilience settings")
-	}
-	_ = s.cache(ctx, settings)
-	return settings, nil
+	return loadCachedSetting(ctx, s, resilienceSettingsKey, resilienceCacheKey, resilienceCacheTTL, "channel resilience settings", decodeSettings, func() (adminapi.SystemResilienceSettingsInput, bool, error) {
+		settings, err := s.Update(ctx, DefaultResilienceSettings())
+		return settings, false, err
+	})
 }
 
 func (s *sSystem) Update(ctx context.Context, input adminapi.SystemResilienceSettingsInput) (adminapi.SystemResilienceSettingsInput, error) {
@@ -97,33 +79,7 @@ func (s *sSystem) Update(ctx context.Context, input adminapi.SystemResilienceSet
 	if err != nil {
 		return adminapi.SystemResilienceSettingsInput{}, err
 	}
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return adminapi.SystemResilienceSettingsInput{}, gerror.Wrap(err, "encode channel resilience settings")
-	}
-	result, err := dao.SystemSettings.Ctx(ctx).
-		Where(do.SystemSettings{SettingKey: resilienceSettingsKey}).
-		Data(do.SystemSettings{ValueJson: string(encoded)}).
-		Update()
-	if err != nil {
-		return adminapi.SystemResilienceSettingsInput{}, gerror.Wrap(err, "update channel resilience settings")
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		if _, err = dao.SystemSettings.Ctx(ctx).Data(do.SystemSettings{SettingKey: resilienceSettingsKey, ValueJson: string(encoded)}).Insert(); err != nil {
-			return adminapi.SystemResilienceSettingsInput{}, gerror.Wrap(err, "create channel resilience settings")
-		}
-	}
-	_ = s.app.Redis.Del(ctx, resilienceCacheKey).Err()
-	_ = s.cache(ctx, settings)
-	return settings, nil
-}
-
-func (s *sSystem) cache(ctx context.Context, settings adminapi.SystemResilienceSettingsInput) error {
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	return s.app.Redis.Set(ctx, resilienceCacheKey, encoded, resilienceCacheTTL).Err()
+	return saveCachedSetting(ctx, s, resilienceSettingsKey, resilienceCacheKey, resilienceCacheTTL, "channel resilience settings", settings)
 }
 
 func decodeSettings(value []byte) (adminapi.SystemResilienceSettingsInput, error) {

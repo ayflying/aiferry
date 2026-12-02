@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -164,7 +165,7 @@ func TestWorkerAuthenticationBypassesStaleSnapshotCache(t *testing.T) {
 		}
 	}
 	key, err = s.Authenticate(ctx, plain)
-	if err != nil || !s.CanUseModel(key, "new-model") || s.CanUseModel(key, "old-model") || !s.CanUseChannelGroups(key, []uint64{5}) || key.UserRole != "admin" || !containsID(key.UserChannelGroupIDs, 6) {
+	if err != nil || !s.CanUseModel(key, "new-model") || s.CanUseModel(key, "old-model") || !s.CanUseChannelGroups(key, []uint64{5}) || key.UserRole != "admin" || !slices.Contains(key.UserChannelGroupIDs, 6) {
 		t.Fatalf("worker must load current local policy: key=%+v err=%v", key, err)
 	}
 	if _, err = db.Exec(ctx, "UPDATE api_keys SET status=0 WHERE id=1"); err != nil {

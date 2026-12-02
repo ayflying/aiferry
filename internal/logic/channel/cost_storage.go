@@ -10,33 +10,34 @@ import (
 	"github.com/yunloli/aiferry/internal/model/do"
 )
 
+func nullableFloat(value *float64) any {
+	if value == nil {
+		return gdb.Raw("NULL")
+	}
+	return *value
+}
+
 func (s *sChannel) saveCredentialCostResult(ctx context.Context, credentialID uint64, result CostResult) error {
+	used, remaining := nullableFloat(result.UsedAmount), nullableFloat(result.RemainingAmount)
 	snapshot := do.ChannelCredentialCostSnapshots{
 		ChannelCredentialId: credentialID,
 		Mode:                result.Mode,
 		Currency:            result.Currency,
 		QueriedAt:           result.QueriedAt,
-	}
-	update := do.ChannelCredentials{LastCostCurrency: result.Currency, LastCostAt: result.QueriedAt}
-	if result.UsedAmount == nil {
-		snapshot.UsedAmount = gdb.Raw("NULL")
-		update.LastCostUsed = gdb.Raw("NULL")
-	} else {
-		snapshot.UsedAmount = *result.UsedAmount
-		update.LastCostUsed = *result.UsedAmount
-	}
-	if result.RemainingAmount == nil {
-		snapshot.RemainingAmount = gdb.Raw("NULL")
-		update.LastCostRemaining = gdb.Raw("NULL")
-	} else {
-		snapshot.RemainingAmount = *result.RemainingAmount
-		update.LastCostRemaining = *result.RemainingAmount
+		UsedAmount:          used,
+		RemainingAmount:     remaining,
 	}
 	if result.PeriodStart != nil {
 		snapshot.PeriodStart = *result.PeriodStart
 	}
 	if result.PeriodEnd != nil {
 		snapshot.PeriodEnd = *result.PeriodEnd
+	}
+	update := do.ChannelCredentials{
+		LastCostCurrency:  result.Currency,
+		LastCostAt:        result.QueriedAt,
+		LastCostUsed:      used,
+		LastCostRemaining: remaining,
 	}
 	if _, err := dao.ChannelCredentialCostSnapshots.Ctx(ctx).Data(snapshot).Insert(); err != nil {
 		return gerror.Wrap(err, "save channel credential cost snapshot")
@@ -48,32 +49,26 @@ func (s *sChannel) saveCredentialCostResult(ctx context.Context, credentialID ui
 }
 
 func (s *sChannel) saveChannelCostResult(ctx context.Context, channelID uint64, result CostResult) error {
+	used, remaining := nullableFloat(result.UsedAmount), nullableFloat(result.RemainingAmount)
 	snapshot := do.ChannelCostSnapshots{
-		ChannelId: channelID,
-		Mode:      result.Mode,
-		Currency:  result.Currency,
-		QueriedAt: result.QueriedAt,
-	}
-	channelUpdate := do.Channels{LastCostCurrency: result.Currency, LastCostAt: result.QueriedAt}
-	if result.UsedAmount == nil {
-		snapshot.UsedAmount = gdb.Raw("NULL")
-		channelUpdate.LastCostUsed = gdb.Raw("NULL")
-	} else {
-		snapshot.UsedAmount = *result.UsedAmount
-		channelUpdate.LastCostUsed = *result.UsedAmount
-	}
-	if result.RemainingAmount == nil {
-		snapshot.RemainingAmount = gdb.Raw("NULL")
-		channelUpdate.LastCostRemaining = gdb.Raw("NULL")
-	} else {
-		snapshot.RemainingAmount = *result.RemainingAmount
-		channelUpdate.LastCostRemaining = *result.RemainingAmount
+		ChannelId:       channelID,
+		Mode:            result.Mode,
+		Currency:        result.Currency,
+		QueriedAt:       result.QueriedAt,
+		UsedAmount:      used,
+		RemainingAmount: remaining,
 	}
 	if result.PeriodStart != nil {
 		snapshot.PeriodStart = *result.PeriodStart
 	}
 	if result.PeriodEnd != nil {
 		snapshot.PeriodEnd = *result.PeriodEnd
+	}
+	channelUpdate := do.Channels{
+		LastCostCurrency:  result.Currency,
+		LastCostAt:        result.QueriedAt,
+		LastCostUsed:      used,
+		LastCostRemaining: remaining,
 	}
 	if _, err := dao.ChannelCostSnapshots.Ctx(ctx).Data(snapshot).Insert(); err != nil {
 		return gerror.Wrap(err, "save cost snapshot")

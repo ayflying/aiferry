@@ -1,9 +1,10 @@
 import type { Channel } from '../api/types'
+import { isChannelEnabled } from './channelDisplay'
 
 export const routeDisplayLimit = 6
 
 export function isChannelRoutable(channel: Channel): boolean {
-  return channel.status === 1 && !channel.autoDisabled && !channel.credentialsUnavailable
+  return isChannelEnabled(channel)
 }
 
 export function isChannelRouteAlert(channel: Channel): boolean {

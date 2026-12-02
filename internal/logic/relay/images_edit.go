@@ -22,11 +22,7 @@ import (
 	"github.com/yunloli/aiferry/internal/logic/usage"
 )
 
-const (
-	// 图片编辑请求带参考图上传，与图片生成链路一致按 32 MiB 封顶。
-	maxImagesEditRequestBody = 32 << 20
-	imagesEditEndpoint       = "/images/edits"
-)
+const imagesEditEndpoint = "/images/edits"
 
 // imagesEditPart 是 /images/edits multipart 请求里的一个字段。
 // fileName 非空表示文件字段（参考图），否则是普通文本字段。
@@ -44,7 +40,7 @@ type imagesEditPart struct {
 // 因此参照音频转写链路（relay/audio.go）单独解析 multipart 后按渠道重建请求，
 // 路由、凭据轮换、计费与用量记录仍复用同一套组件。
 func (s *sRelay) HandleImagesEdit(ctx context.Context, incomingHeaders http.Header, clientIP, endpoint string, body []byte, contentType string, key apikey.AuthKey, writer http.ResponseWriter) error {
-	if len(body) > maxImagesEditRequestBody {
+	if len(body) > MaxImagesRequestBodyLimit {
 		return gerror.New("images/edits request body exceeds 32 MiB")
 	}
 	parts, err := parseImagesEditMultipart(body, contentType)
@@ -184,7 +180,7 @@ func (s *sRelay) attemptImagesEditUpstream(ctx context.Context, writer http.Resp
 		return result, false
 	}
 	defer resp.Body.Close()
-	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxImagesEditRequestBody+1))
+	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, MaxImagesRequestBodyLimit+1))
 	result.status = resp.StatusCode
 	result.headers = resp.Header.Clone()
 	if readErr != nil {
@@ -224,12 +220,12 @@ func parseImagesEditMultipart(body []byte, contentType string) ([]imagesEditPart
 		if partErr != nil {
 			return nil, gerror.Wrap(partErr, "read images/edits multipart request")
 		}
-		content, readErr := io.ReadAll(io.LimitReader(part, maxImagesEditRequestBody+1))
+		content, readErr := io.ReadAll(io.LimitReader(part, MaxImagesRequestBodyLimit+1))
 		if readErr != nil {
 			_ = part.Close()
 			return nil, gerror.Wrap(readErr, "read images/edits multipart field")
 		}
-		if len(content) > maxImagesEditRequestBody {
+		if len(content) > MaxImagesRequestBodyLimit {
 			_ = part.Close()
 			return nil, gerror.New("images/edits multipart field exceeds 32 MiB")
 		}

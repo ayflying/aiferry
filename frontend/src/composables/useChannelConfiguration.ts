@@ -4,12 +4,10 @@ import { ElMessageBox } from 'element-plus'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import type { ChannelGroup, ChannelType, ChannelTypeConfig } from '../api/types'
 import { showError, showSuccess } from '../lib/error'
-import { useAppStore } from '../stores/app'
 
 export type ChannelTab = 'channels' | 'groups' | 'types'
 
 type Options = {
-  store: ReturnType<typeof useAppStore>
   tabLoaded: Record<ChannelTab, boolean>
   ensureTabs: (...tabs: ChannelTab[]) => Promise<void>
   loadChannelGroups: () => Promise<void>

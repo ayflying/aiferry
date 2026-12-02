@@ -46,75 +46,31 @@ func (c *Controller) Register(group *ghttp.RouterGroup) {
 }
 
 func (c *Controller) models(r *ghttp.Request) {
-	clientRelease, limited := c.admitClient(r)
-	if limited {
-		return
-	}
-	defer clientRelease()
-	key, ok := c.authenticate(r)
-	if !ok {
-		return
-	}
-	keyRelease, limited := c.admitAPIKey(r, key)
-	if limited {
-		return
-	}
-	defer keyRelease()
-	data, err := c.relay.Models(r.Context(), key)
-	if err != nil {
-		writeError(r, http.StatusInternalServerError, "server_error", err.Error())
-		return
-	}
-	r.Response.Header().Set("Content-Type", "application/json")
-	r.Response.WriteJson(data)
-	r.Exit()
+	c.withAuthenticatedKey(r, func(key apikey.AuthKey) {
+		data, err := c.relay.Models(r.Context(), key)
+		if err != nil {
+			writeError(r, http.StatusInternalServerError, "server_error", err.Error())
+			return
+		}
+		r.Response.Header().Set("Content-Type", "application/json")
+		r.Response.WriteJson(data)
+		r.Exit()
+	})
 }
 
 func (c *Controller) proxy(endpoint string) ghttp.HandlerFunc {
 	return func(r *ghttp.Request) {
-		clientRelease, limited := c.admitClient(r)
-		if limited {
-			return
-		}
-		defer clientRelease()
-		key, ok := c.authenticate(r)
-		if !ok {
-			return
-		}
-		keyRelease, limited := c.admitAPIKey(r, key)
-		if limited {
-			return
-		}
-		defer keyRelease()
-		body, ok := readRequestBody(r, maxChatRequestBodyLimit)
-		if !ok {
-			return
-		}
-		if err := c.relay.Handle(r.Context(), r.Response.RawWriter(), r.Header, clientIP(r), r.Host, endpoint, body, key); err != nil {
-			if relaysvc.IsRetryableAvailabilityError(err) {
-				writeRetryableAvailabilityError(r)
+		c.withAuthenticatedKey(r, func(key apikey.AuthKey) {
+			body, ok := readRequestBody(r, maxChatRequestBodyLimit)
+			if !ok {
 				return
 			}
-			if relaysvc.IsConcurrencyExhaustedError(err) {
-				writeConcurrencyExhaustedError(r)
+			if err := c.relay.Handle(r.Context(), r.Response.RawWriter(), r.Header, clientIP(r), r.Host, endpoint, body, key); err != nil {
+				c.writeRelayError(r, err)
 				return
 			}
-			if system.IsImageInputDisabled(err) {
-				writeError(r, http.StatusBadRequest, "invalid_request_error", err.Error())
-				return
-			}
-			if system.IsSensitiveWordBlocked(err) {
-				writeError(r, http.StatusBadRequest, "sensitive_word_blocked", err.Error())
-				return
-			}
-			if user.IsInsufficientBalance(err) {
-				writeError(r, http.StatusPaymentRequired, "insufficient_balance", err.Error())
-				return
-			}
-			writeError(r, http.StatusBadRequest, "invalid_request_error", err.Error())
-			return
-		}
-		r.Exit()
+			r.Exit()
+		})
 	}
 }
 
@@ -122,43 +78,23 @@ func (c *Controller) proxy(endpoint string) ghttp.HandlerFunc {
 // 上游 2xx 响应（TTS 二进制音频 / ASR JSON 转写）由 relay 层直接写出客户端。
 func (c *Controller) audioProxy(endpoint string) ghttp.HandlerFunc {
 	return func(r *ghttp.Request) {
-		clientRelease, limited := c.admitClient(r)
-		if limited {
-			return
-		}
-		defer clientRelease()
-		key, ok := c.authenticate(r)
-		if !ok {
-			return
-		}
-		keyRelease, limited := c.admitAPIKey(r, key)
-		if limited {
-			return
-		}
-		defer keyRelease()
-		body, ok := readRequestBody(r, maxAudioRequestBodyLimit)
-		if !ok {
-			return
-		}
-		var relayErr error
-		if endpoint == "/audio/transcriptions" {
-			relayErr = c.relay.HandleAudioTranscriptions(r.Context(), r.Header, clientIP(r), endpoint, body, r.Header.Get("Content-Type"), key, r.Response.RawWriter())
-		} else {
-			relayErr = c.relay.HandleAudioSpeech(r.Context(), r.Header, clientIP(r), endpoint, body, key, r.Response.RawWriter())
-		}
-		if relayErr != nil {
-			if relaysvc.IsRetryableAvailabilityError(relayErr) {
-				writeRetryableAvailabilityError(r)
+		c.withAuthenticatedKey(r, func(key apikey.AuthKey) {
+			body, ok := readRequestBody(r, maxAudioRequestBodyLimit)
+			if !ok {
 				return
 			}
-			if user.IsInsufficientBalance(relayErr) {
-				writeError(r, http.StatusPaymentRequired, "insufficient_balance", relayErr.Error())
+			var relayErr error
+			if endpoint == "/audio/transcriptions" {
+				relayErr = c.relay.HandleAudioTranscriptions(r.Context(), r.Header, clientIP(r), endpoint, body, r.Header.Get("Content-Type"), key, r.Response.RawWriter())
+			} else {
+				relayErr = c.relay.HandleAudioSpeech(r.Context(), r.Header, clientIP(r), endpoint, body, key, r.Response.RawWriter())
+			}
+			if relayErr != nil {
+				c.writeRelayError(r, relayErr)
 				return
 			}
-			writeError(r, http.StatusBadRequest, "invalid_request_error", relayErr.Error())
-			return
-		}
-		r.Exit()
+			r.Exit()
+		})
 	}
 }
 
@@ -170,25 +106,8 @@ func (c *Controller) imagesEdits(r *ghttp.Request) {
 		if !ok {
 			return
 		}
-		relayErr := c.relay.HandleImagesEdit(r.Context(), r.Header, clientIP(r), "/images/edits", body, r.Header.Get("Content-Type"), key, r.Response.RawWriter())
-		if relayErr != nil {
-			if relaysvc.IsRetryableAvailabilityError(relayErr) {
-				writeRetryableAvailabilityError(r)
-				return
-			}
-			if system.IsImageInputDisabled(relayErr) {
-				writeError(r, http.StatusBadRequest, "invalid_request_error", relayErr.Error())
-				return
-			}
-			if system.IsSensitiveWordBlocked(relayErr) {
-				writeError(r, http.StatusBadRequest, "sensitive_word_blocked", relayErr.Error())
-				return
-			}
-			if user.IsInsufficientBalance(relayErr) {
-				writeError(r, http.StatusPaymentRequired, "insufficient_balance", relayErr.Error())
-				return
-			}
-			writeError(r, http.StatusBadRequest, "invalid_request_error", relayErr.Error())
+		if relayErr := c.relay.HandleImagesEdit(r.Context(), r.Header, clientIP(r), "/images/edits", body, r.Header.Get("Content-Type"), key, r.Response.RawWriter()); relayErr != nil {
+			c.writeRelayError(r, relayErr)
 			return
 		}
 		r.Exit()
@@ -294,6 +213,14 @@ func (c *Controller) writeRelayError(r *ghttp.Request, err error) {
 	}
 	if relaysvc.IsConcurrencyExhaustedError(err) {
 		writeConcurrencyExhaustedError(r)
+		return
+	}
+	if system.IsImageInputDisabled(err) {
+		writeError(r, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return
+	}
+	if system.IsSensitiveWordBlocked(err) {
+		writeError(r, http.StatusBadRequest, "sensitive_word_blocked", err.Error())
 		return
 	}
 	if user.IsInsufficientBalance(err) {

@@ -187,7 +187,7 @@ const {
   typeReadOnly,
   typeSaving,
   typeStatusSaving,
-} = useChannelConfiguration({ store, tabLoaded, ensureTabs, loadChannelGroups, loadChannelTypes })
+} = useChannelConfiguration({ tabLoaded, ensureTabs, loadChannelGroups, loadChannelTypes })
 
 async function openCreate() {
   editingId.value = undefined

@@ -23,14 +23,3 @@ database:
     createdAt: created_at
     updatedAt: updated_at
     deletedAt: deleted_at
-
-redis:
-  default:
-    address: "${REDIS_ADDR:127.0.0.1:6379}"
-    pass: "${REDIS_PASSWORD:}"
-    db: ${REDIS_DB:0}
-
-aiferry:
-  webRoot: "${WEB_ROOT:./web}"
-  maxFailoverAttempts: 3
-  channelCooldownSeconds: 60

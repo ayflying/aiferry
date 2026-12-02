@@ -18,26 +18,10 @@ client.interceptors.response.use(
   },
 )
 
-export async function apiGet<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-  return unwrap(client.get<ApiEnvelope<T>>(url, { params }))
-}
-
-export async function apiPost<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
-  return unwrap(client.post<ApiEnvelope<T>>(url, data, config))
-}
-
-export async function apiPut<T>(url: string, data?: unknown): Promise<T> {
-  return unwrap(client.put<ApiEnvelope<T>>(url, data))
-}
-
-export async function apiDelete<T>(url: string): Promise<T> {
-  return unwrap(client.delete<ApiEnvelope<T>>(url))
-}
-
-async function unwrap<T>(request: Promise<AxiosResponse<ApiEnvelope<T>>>): Promise<T> {
+export async function unwrapEnvelope<T>(request: Promise<AxiosResponse<ApiEnvelope<T>>>, fallbackMessage = '请求失败'): Promise<T> {
   try {
     const response = await request
-    if (response.data.code !== 0) throw new Error(response.data.message || '请求失败')
+    if (response.data.code !== 0) throw new Error(response.data.message || fallbackMessage)
     return response.data.data
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -45,4 +29,20 @@ async function unwrap<T>(request: Promise<AxiosResponse<ApiEnvelope<T>>>): Promi
     }
     throw error
   }
+}
+
+export async function apiGet<T>(url: string, params?: Record<string, unknown>): Promise<T> {
+  return unwrapEnvelope(client.get<ApiEnvelope<T>>(url, { params }))
+}
+
+export async function apiPost<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+  return unwrapEnvelope(client.post<ApiEnvelope<T>>(url, data, config))
+}
+
+export async function apiPut<T>(url: string, data?: unknown): Promise<T> {
+  return unwrapEnvelope(client.put<ApiEnvelope<T>>(url, data))
+}
+
+export async function apiDelete<T>(url: string): Promise<T> {
+  return unwrapEnvelope(client.delete<ApiEnvelope<T>>(url))
 }

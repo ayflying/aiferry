@@ -21,7 +21,7 @@ param(
   [string]$StackId = '22',
   [string]$EndpointId = '10',
   [string]$HealthUrl = 'https://aiferry.yunloli.cn/healthz',
-  [string]$ImageRepo = 'ghcr.io/ayflying/aiferry',
+  [string]$ImageRepo = 'docker.io/ayflying/aiferry',
   # 前端独立镜像保留稳定后端的 healthz 版本，必须额外校验运行容器镜像。
   [string]$ExpectedBackendVersion = '',
   [string]$BackupDir = '',

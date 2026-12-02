@@ -26,7 +26,14 @@ import (
 	"github.com/yunloli/aiferry/internal/logic/user"
 )
 
-const maxRequestBody = 16 << 20
+// 各端点统一请求体上限（字节），由控制器层与转发层共用单一真相源，
+// 且均须严格小于 manifest/config/config.yaml 的 server.clientMaxBodySize（96 MiB）。
+const (
+	MaxChatRequestBodyLimit   = 32 << 20
+	MaxAudioRequestBodyLimit  = 24 << 20
+	MaxImagesRequestBodyLimit = 32 << 20
+	MaxVideoRequestBodyLimit  = 64 << 20
+)
 
 type sRelay struct {
 	app        *app.Service
@@ -134,8 +141,8 @@ func New(appSvc *app.Service, usageSvc *usage.Service, resilienceSvc *system.Ser
 }
 
 func (s *sRelay) Handle(ctx context.Context, writer http.ResponseWriter, incomingHeaders http.Header, clientIP, gatewayHost, endpoint string, body []byte, key apikey.AuthKey) error {
-	if len(body) > maxRequestBody {
-		return gerror.New("request body exceeds 16 MiB")
+	if len(body) > MaxChatRequestBodyLimit {
+		return gerror.New("request body exceeds 32 MiB")
 	}
 	if !gjson.ValidBytes(body) {
 		return gerror.New("request body must be valid JSON")
@@ -360,8 +367,6 @@ func (s *sRelay) Handle(ctx context.Context, writer http.ResponseWriter, incomin
 		lastCandidate = candidates[0]
 		lastCandidate.ChannelCredentialID = 0
 		lastCandidate.APIKeyCipher = ""
-		requestID := newRequestID()
-		startedAt := time.Now()
 		skippedBy := summarizeCandidateSkips(candidates, skipReasons)
 		last.errorMessage = "全部候选渠道在选凭证阶段被跳过：" + skippedBy
 		if recordErr := s.record(ctx, requestID, key, lastCandidate, clientIP, endpoint, requestedModel, isStream, 0, startedAt, last); recordErr != nil {

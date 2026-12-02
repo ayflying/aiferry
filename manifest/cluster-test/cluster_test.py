@@ -47,7 +47,6 @@ class Cluster:
             raise RuntimeError("State already exists; reuse it, do not rotate live volume passwords")
         values = {"CLUSTER_TEST_IMAGE": image, "TEST_MYSQL_ROOT_PASSWORD": secrets.token_hex(32),
                   "TEST_MYSQL_PASSWORD": secrets.token_hex(32), "TEST_REDIS_PASSWORD": secrets.token_hex(32),
-                  "TEST_MASTER_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
                   "TEST_CLUSTER_SECRET": secrets.token_hex(32)}
         self._private_write(self.envfile, "".join(f"{k}={v}\n" for k, v in values.items()))
         self._private_write(self.credentials, json.dumps({"api_key": "sk-cluster-test-" + secrets.token_hex(24),

@@ -11,9 +11,6 @@ import (
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	adminapi "github.com/yunloli/aiferry/api/admin"
-	"github.com/yunloli/aiferry/internal/dao"
-	"github.com/yunloli/aiferry/internal/model/do"
-	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 const (
@@ -32,27 +29,9 @@ func DefaultSystemInformation() adminapi.SystemInformationInput {
 }
 
 func (s *sSystem) GetSystemInformation(ctx context.Context) (adminapi.SystemInformationInput, error) {
-	if cached, err := s.app.Redis.Get(ctx, systemInformationCacheKey).Bytes(); err == nil {
-		if settings, decodeErr := decodeSystemInformation(cached); decodeErr == nil {
-			return settings, nil
-		}
-	}
-
-	var row entity.SystemSettings
-	if err := dao.SystemSettings.Ctx(ctx).Where(do.SystemSettings{SettingKey: systemInformationSettingsKey}).Scan(&row); err != nil && !isNoRowsError(err) {
-		return adminapi.SystemInformationInput{}, gerror.Wrap(err, "load system information")
-	}
-	if row.SettingKey == "" {
-		settings := DefaultSystemInformation()
-		_ = s.cacheSystemInformation(ctx, settings)
-		return settings, nil
-	}
-	settings, err := decodeSystemInformation([]byte(row.ValueJson))
-	if err != nil {
-		return adminapi.SystemInformationInput{}, gerror.Wrap(err, "decode system information")
-	}
-	_ = s.cacheSystemInformation(ctx, settings)
-	return settings, nil
+	return loadCachedSetting(ctx, s, systemInformationSettingsKey, systemInformationCacheKey, systemInformationCacheTTL, "system information", decodeSystemInformation, func() (adminapi.SystemInformationInput, bool, error) {
+		return DefaultSystemInformation(), true, nil
+	})
 }
 
 func (s *sSystem) UpdateSystemInformation(ctx context.Context, input adminapi.SystemInformationInput) (adminapi.SystemInformationInput, error) {
@@ -60,25 +39,7 @@ func (s *sSystem) UpdateSystemInformation(ctx context.Context, input adminapi.Sy
 	if err != nil {
 		return adminapi.SystemInformationInput{}, err
 	}
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return adminapi.SystemInformationInput{}, gerror.Wrap(err, "encode system information")
-	}
-	result, err := dao.SystemSettings.Ctx(ctx).
-		Where(do.SystemSettings{SettingKey: systemInformationSettingsKey}).
-		Data(do.SystemSettings{ValueJson: string(encoded)}).
-		Update()
-	if err != nil {
-		return adminapi.SystemInformationInput{}, gerror.Wrap(err, "update system information")
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		if _, err = dao.SystemSettings.Ctx(ctx).Data(do.SystemSettings{SettingKey: systemInformationSettingsKey, ValueJson: string(encoded)}).Insert(); err != nil {
-			return adminapi.SystemInformationInput{}, gerror.Wrap(err, "create system information")
-		}
-	}
-	_ = s.app.Redis.Del(ctx, systemInformationCacheKey).Err()
-	_ = s.cacheSystemInformation(ctx, settings)
-	return settings, nil
+	return saveCachedSetting(ctx, s, systemInformationSettingsKey, systemInformationCacheKey, systemInformationCacheTTL, "system information", settings)
 }
 
 // ResolveSystemInformation fills the public server URL without changing the stored configuration.
@@ -95,14 +56,6 @@ func (s *sSystem) ResolveSystemInformation(ctx context.Context, fallbackServerUR
 		return adminapi.SystemInformationInput{}, gerror.Wrap(err, "resolve system server URL")
 	}
 	return settings, nil
-}
-
-func (s *sSystem) cacheSystemInformation(ctx context.Context, settings adminapi.SystemInformationInput) error {
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	return s.app.Redis.Set(ctx, systemInformationCacheKey, encoded, systemInformationCacheTTL).Err()
 }
 
 func decodeSystemInformation(value []byte) (adminapi.SystemInformationInput, error) {

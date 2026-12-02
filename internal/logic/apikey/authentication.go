@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -81,7 +82,7 @@ func (s *sAPIKey) touchLastUsed(id uint64) {
 }
 
 func (s *sAPIKey) CanUseModel(key AuthKey, model string) bool {
-	return len(key.AllowedModels) == 0 || contains(key.AllowedModels, model)
+	return len(key.AllowedModels) == 0 || slices.Contains(key.AllowedModels, model)
 }
 
 func (s *sAPIKey) CanUseChannelGroups(key AuthKey, groupIDs []uint64) bool {
@@ -89,7 +90,7 @@ func (s *sAPIKey) CanUseChannelGroups(key AuthKey, groupIDs []uint64) bool {
 		return true
 	}
 	for _, groupID := range groupIDs {
-		if containsID(key.ChannelGroupIDs, groupID) {
+		if slices.Contains(key.ChannelGroupIDs, groupID) {
 			return true
 		}
 	}

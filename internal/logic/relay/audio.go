@@ -25,9 +25,7 @@ import (
 )
 
 const (
-	// TTS 输出与 ASR 输入都按 24 MiB 封顶，覆盖长文本语音与常见音频上传。
-	maxAudioRequestBody = 24 << 20
-	audioUpstreamTTL    = 180 * time.Second
+	audioUpstreamTTL = 180 * time.Second
 	// chat 型适配下 base64 后的音频输入上限（MiMo 官方限制 10 MB）。
 	maxChatAudioBase64Input = 10 << 20
 )
@@ -226,7 +224,7 @@ func readMultipartField(body []byte, boundary, field string, asFile bool) (strin
 		}
 		limit := int64(4096)
 		if asFile {
-			limit = maxAudioRequestBody
+			limit = MaxAudioRequestBodyLimit
 		}
 		content, readErr := io.ReadAll(io.LimitReader(part, limit+1))
 		fileName := part.FileName()
@@ -243,7 +241,7 @@ func readMultipartField(body []byte, boundary, field string, asFile bool) (strin
 }
 
 func (s *sRelay) handleAudio(ctx context.Context, incomingHeaders http.Header, clientIP, endpoint string, body []byte, key apikey.AuthKey, writer http.ResponseWriter, handler audioRequest) error {
-	if len(body) > maxAudioRequestBody {
+	if len(body) > MaxAudioRequestBodyLimit {
 		return gerror.New("audio request body exceeds 24 MiB")
 	}
 	requestedModel, err := handler.RequestedModel(body)
@@ -372,7 +370,7 @@ func (s *sRelay) attemptAudioUpstream(ctx context.Context, writer http.ResponseW
 		return result, false
 	}
 	defer resp.Body.Close()
-	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxAudioRequestBody+1))
+	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, MaxAudioRequestBodyLimit+1))
 	result.status = resp.StatusCode
 	result.headers = resp.Header.Clone()
 	if readErr != nil {

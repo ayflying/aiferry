@@ -122,21 +122,9 @@ func (s *sRedemption) List(ctx context.Context, filter ListFilter) ([]View, erro
 
 func (s *sRedemption) DeleteInvalid(ctx context.Context) (int, error) {
 	now := time.Now()
-	rows := make([]codeRow, 0)
-	if err := dao.RedemptionCodes.Ctx(ctx).Scan(&rows); err != nil {
-		return 0, gerror.Wrap(err, "load redemption codes for cleanup")
-	}
-	ids := make([]uint64, 0)
-	for _, row := range rows {
-		if row.RedeemedAt != nil || (row.ExpiresAt != nil && !row.ExpiresAt.After(now)) {
-			ids = append(ids, row.Id)
-		}
-	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
+	columns := dao.RedemptionCodes.Columns()
 	result, err := dao.RedemptionCodes.Ctx(ctx).
-		WhereIn(dao.RedemptionCodes.Columns().Id, ids).
+		Where(columns.RedeemedAt+" IS NOT NULL OR ("+columns.ExpiresAt+" IS NOT NULL AND "+columns.ExpiresAt+" <= ?)", now).
 		Delete()
 	if err != nil {
 		return 0, gerror.Wrap(err, "delete invalid redemption codes")
@@ -244,12 +232,8 @@ func redemptionCodeMatches(row codeRow, keyword, status string, now time.Time) b
 	switch status {
 	case "", "all":
 		return true
-	case statusActive:
-		return row.RedeemedAt == nil && (row.ExpiresAt == nil || row.ExpiresAt.After(now))
-	case statusUsed:
-		return row.RedeemedAt != nil
-	case statusExpired:
-		return row.RedeemedAt == nil && row.ExpiresAt != nil && !row.ExpiresAt.After(now)
+	case statusActive, statusUsed, statusExpired:
+		return codeStatus(row, now) == status
 	default:
 		return false
 	}
