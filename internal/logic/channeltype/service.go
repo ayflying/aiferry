@@ -506,3 +506,5 @@ func toView(row entity.ChannelTypes) (View, error) {
 		Status: row.Status, BuiltIn: row.BuiltIn, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}, nil
 }
+
+type Service = sChannelType

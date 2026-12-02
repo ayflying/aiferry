@@ -278,3 +278,5 @@ func decimalFloat(value decimal.Decimal) float64 {
 	result, _ := value.Float64()
 	return result
 }
+
+type Service = sRedemption

@@ -139,15 +139,6 @@ export function usageColumnLayout(availableWidth: number, options: UsageColumnOp
   return { columns, widths, overflow: false }
 }
 
-/**
- * 根据表格容器的真实可用宽度挑出要渲染的列。
- *
- * 保留该导出供既有调用方与测试使用：等价于 usageColumnLayout 的 columns 集合。
- */
-export function visibleUsageColumns(availableWidth: number, options: UsageColumnOptions): Set<UsageColumnKey> {
-  return new Set(usageColumnLayout(availableWidth, options).columns)
-}
-
 /** 详情列提示文案：成功看计费规则，失败看错误首行，避免为了这一点信息还要打开详情弹窗。 */
 export function usageDetailHint(row: UsageLog, priceSummary: string, errorPreview: string): string {
   return isSuccessfulUsageLog(row) ? priceSummary : errorPreview

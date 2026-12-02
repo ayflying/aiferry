@@ -556,3 +556,5 @@ func normalizeEmail(value string) (string, error) {
 	}
 	return strings.ToLower(value), nil
 }
+
+type Service = sUser

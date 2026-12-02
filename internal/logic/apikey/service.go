@@ -282,3 +282,5 @@ func (s *sAPIKey) ensureAccess(ctx context.Context, ownerID uint64) error {
 	}
 	return nil
 }
+
+type Service = sAPIKey

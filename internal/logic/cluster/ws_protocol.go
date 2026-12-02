@@ -1,7 +1,6 @@
 package cluster
 
 import (
-	"net/http"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -55,12 +54,4 @@ func configureStreamReader(conn *websocket.Conn, wait, writeTimeout time.Duratio
 type wsMessage struct {
 	Type    string `json:"type"`
 	Version int64  `json:"version"`
-}
-
-// isWebSocketUpgrade 判断这次请求是不是 WS 升级请求。
-//
-// 升级请求必须在握手前完成签名校验：升级成功后连接已被接管，
-// GoFrame 的中间件与控制器逻辑都不再生效。
-func isWebSocketUpgrade(r *http.Request) bool {
-	return websocket.IsWebSocketUpgrade(r)
 }

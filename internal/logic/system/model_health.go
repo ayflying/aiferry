@@ -2,18 +2,8 @@ package system
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"strings"
 	"time"
-
-	"github.com/gogf/gf/v2/database/gdb"
-	"github.com/gogf/gf/v2/errors/gerror"
-	"github.com/gogf/gf/v2/os/gtime"
-
-	"github.com/yunloli/aiferry/internal/dao"
-	"github.com/yunloli/aiferry/internal/model/do"
-	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 // 模型健康评分常量：初始 100 分；模型测试成功 +5（上限 100）；
@@ -88,16 +78,6 @@ func modelHealthFailurePenalty(input ModelDisableInput) int {
 	return ModelHealthFailurePenalty
 }
 
-// isCredentialScopedFailure 判断失败是否可归因于单个密钥/账号级问题（余额耗尽、配额用尽、鉴权失败）。
-// 这类失败换一把密钥即可恢复，不应拖垮模型健康分。HTTP 402 几乎总是"密钥没费用"，
-// 但上游文案千差万别，单独按状态码兜底。
-func isCredentialScopedFailure(input ModelDisableInput) bool {
-	if input.Status == http.StatusPaymentRequired {
-		return true
-	}
-	return IsAccountLevelFailure(input.Message)
-}
-
 // IsAccountLevelFailure 判断错误是否属于账号级问题。这类问题影响渠道内所有模型，
 // 由凭证级禁用策略处理，不将单把凭证错误扩大到整个渠道。
 func IsAccountLevelFailure(message string) bool {
@@ -167,74 +147,6 @@ func IsAccountLevelFailure(message string) bool {
 	return false
 }
 
-func modelDisableReason(input ModelDisableInput) string {
-	parts := make([]string, 0, 3)
-	if input.Status > 0 {
-		parts = append(parts, fmt.Sprintf("status_code=%d", input.Status))
-	}
-	if input.TimedOut {
-		parts = append(parts, "timed_out=true")
-	}
-	if message := strings.TrimSpace(input.Message); message != "" {
-		parts = append(parts, message)
-	}
-	return truncate(strings.Join(parts, ", "), 1024)
-}
-
-// shouldSkipDisabledModelRetry 已被自动禁用的模型收到模型测试来源的失败时，
-// 不重复扣分或重写禁用标记：分数已在禁用时归零，恢复巡检负责用成功的测试
-// 解禁。没有这层防护，恢复测试失败会在 0 分上反复归零、模型永不解禁——
-// 生产曾出现恢复巡检连测 190 次、每次都撞限流又每次都归零的死循环。
-func shouldSkipDisabledModelRetry(source string, autoDisabledAt *time.Time) bool {
-	return source == AutoDisableSourceModelTest && autoDisabledAt != nil
-}
-
-// scheduleChannelCloseIfAllModelsDown 渠道内已无可用启用模型时自动关闭渠道。
-func (s *sSystem) scheduleChannelCloseIfAllModelsDown(ctx context.Context, channelID uint64) {
-	var channel entity.Channels
-	if err := dao.Channels.Ctx(ctx).Where(do.Channels{Id: channelID}).Scan(&channel); err != nil || channel.Id == 0 {
-		return
-	}
-	if channel.Status == 0 {
-		return
-	}
-	modelColumns := dao.ChannelModels.Columns()
-	count, err := dao.ChannelModels.Ctx(ctx).Where(do.ChannelModels{
-		ChannelId: channelID,
-		Enabled:   1,
-	}).WhereNull(modelColumns.AutoDisabledAt).Count()
-	if err != nil {
-		return
-	}
-	if count > 0 {
-		return
-	}
-	reason := "渠道内所有启用模型均已被自动禁用"
-	data := do.Channels{
-		Status:                 0,
-		AutoDisabledAt:         gtime.Now(),
-		AutoDisabledReason:     reason,
-		AutoDisabledSource:     AutoDisableSourceModelTest,
-		AutoDisabledStatusCode: gdb.Raw("NULL"),
-	}
-	result, err := dao.Channels.Ctx(ctx).Where(do.Channels{Id: channelID, Status: 1}).Data(data).Update()
-	if err != nil {
-		return
-	}
-	if affected, _ := result.RowsAffected(); affected > 0 {
-		s.clearTransient(ctx, channelID)
-		settings, settingsErr := s.Get(ctx)
-		if settingsErr == nil {
-			s.notifyAutoDisableTransition(ctx, settings, AutoDisableNotification{
-				ChannelID:   channel.Id,
-				ChannelName: channel.Name,
-				Reason:      reason,
-				Source:      AutoDisableSourceModelTest,
-			})
-		}
-	}
-}
-
 // invalidateRouteWeights 只递增路由版本号：健康分参与候选加权排序，分数下降后
 // 必须让下一次请求重新解析候选。与 clearModelRouteCache 的区别是不清理模型列表
 // 缓存——那属于模型可用性变化，与权重调整无关。
@@ -245,22 +157,4 @@ func (s *sSystem) invalidateRouteWeights(ctx context.Context) {
 func (s *sSystem) clearModelRouteCache(ctx context.Context) {
 	_ = s.app.Redis.Incr(ctx, "aiferry:routes:version").Err()
 	_ = s.app.Redis.Del(ctx, "aiferry:models:list").Err()
-}
-
-// hasAvailableCredentialExcept 判断渠道是否存在指定密钥之外的其他可用密钥（启用且不在冷却中）。
-func (s *sSystem) hasAvailableCredentialExcept(ctx context.Context, channelID, credentialID uint64) (bool, error) {
-	rows := make([]entity.ChannelCredentials, 0)
-	if err := dao.ChannelCredentials.Ctx(ctx).
-		Where(do.ChannelCredentials{ChannelId: channelID, Status: 1}).
-		Where(dao.ChannelCredentials.Columns().Id+" <> ?", credentialID).
-		Scan(&rows); err != nil {
-		return false, gerror.Wrap(err, "list spare channel credentials")
-	}
-	for _, row := range rows {
-		if cooling, _ := s.app.Redis.Exists(ctx, CredentialCooldownKey(row.Id)).Result(); cooling > 0 {
-			continue
-		}
-		return true, nil
-	}
-	return false, nil
 }

@@ -8,8 +8,7 @@
     "build": "vue-tsc -b && vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest",
-    "test:run": "vitest run",
-    "test:e2e": "playwright test"
+    "test:run": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.2.6",

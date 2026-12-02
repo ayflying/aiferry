@@ -2,7 +2,6 @@ package apikey
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -175,10 +174,6 @@ func containsID(values []uint64, target uint64) bool {
 		}
 	}
 	return false
-}
-
-func decimalLiteral(value float64) string {
-	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.8f", value), "0"), ".")
 }
 
 func cacheKey(hash string) string {

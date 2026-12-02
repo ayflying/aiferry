@@ -277,7 +277,6 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 				headers:      responseHeaders(resp.Header, plan),
 			}, false, nil
 		}
-		reasoningContent, reasoningField, reasoningToolCallIDs := captureBufferedReasoning(plan.UpstreamEndpoint(), responseBody)
 		responseBody = normalizeResponseBody(plan.UpstreamEndpoint(), responseBody, candidate.UpstreamName, advancedConfig)
 		// 协议转换后只剩空壳（2xx 但没有任何正文与工具调用）：这不是可交付的回答。
 		// 判成 502 让候选循环换个渠道重试；若全部候选都这样，失败路径会把可读的错误
@@ -304,9 +303,6 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 		}
 		result.upstreamEndpoint = plan.UpstreamEndpoint()
 		result.protocolConversion = plan.Conversion()
-		result.reasoningContent = reasoningContent
-		result.reasoningField = reasoningField
-		result.reasoningToolCallIDs = reasoningToolCallIDs
 		result.responseText, result.responseModel = captureBufferedResponse(plan.UpstreamEndpoint(), responseBody)
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 			result.errorMessage = upstreamError(responseBody, resp.Status)
@@ -329,7 +325,6 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 		converter = nil
 	}
 	capture := newStreamResponseCapture(plan.UpstreamEndpoint())
-	reasoning := newReasoningCapture(plan.UpstreamEndpoint())
 	// 协议标记守卫：只在正文第一次出现时判定一次，认出客户端内部标记就拒绝该响应；
 	// 形态不符时原样放行（思考块改写那套模型补丁已于 2026-10-29 删除）。
 	contentGuard := newStreamContentGuard(plan.UpstreamEndpoint())
@@ -418,8 +413,6 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 		if line == nil {
 			continue
 		}
-		// 思考内容在响应改写前捕获，仅用于报文记录；改写本身不再搬移任何字段。
-		reasoning.Observe(line)
 		line = normalizeSSELine(plan.UpstreamEndpoint(), line, candidate.UpstreamName, advancedConfig)
 		capture.Observe(line)
 		if failure, failed := parseStreamFailure(line); failed {
@@ -528,9 +521,6 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 	result.responseModel = capture.Model()
 	result.streamCompleted = capture.Completed()
 	result.responseHasToolCalls = capture.HasToolCalls()
-	result.reasoningContent = reasoning.Reasoning()
-	result.reasoningField = reasoning.Field()
-	result.reasoningToolCallIDs = reasoning.ToolCallIDs()
 	// 上游先结束但没有给出结束标记（空闲超时、连接被半路关闭、干净 EOF）：
 	// 客户端收到的是半截回答，补发终止帧让它能明确提示，而不是静默停下。
 	if streamTruncated(true, result) {

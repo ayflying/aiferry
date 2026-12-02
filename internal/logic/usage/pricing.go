@@ -27,15 +27,6 @@ type publicModelPrice struct {
 	RequestPrice     *float64 `orm:"request_price"`
 }
 
-func EstimatePublicModelCost(ctx context.Context, modelName, endpoint string, tokens TokenUsage, at time.Time) *decimal.Decimal {
-	breakdown := EstimatePublicModelBreakdown(ctx, modelName, endpoint, tokens, at)
-	if breakdown == nil {
-		return nil
-	}
-	cost := breakdown.Cost()
-	return &cost
-}
-
 func EstimatePublicModelBreakdown(ctx context.Context, modelName, endpoint string, tokens TokenUsage, at time.Time) *BillingBreakdown {
 	return estimatePublicModelBreakdown(ctx, modelName, endpoint, tokens, at, false)
 }
@@ -69,22 +60,6 @@ func estimatePublicModelBreakdown(ctx context.Context, modelName, endpoint strin
 			AudioOutput: price.AudioOutputPrice,
 		})
 	}
-}
-
-func EstimateRuleCost(ctx context.Context, modelName, endpoint string, tokens TokenUsage, at time.Time) *decimal.Decimal {
-	breakdown := EstimateRuleBreakdown(ctx, modelName, endpoint, tokens, at)
-	if breakdown == nil {
-		return nil
-	}
-	cost := breakdown.Cost()
-	return &cost
-}
-
-// EstimateRuleBreakdown 按 priority 降序试匹配模型下的价格规则，命中第一条即返回。
-// at 是用于时段判断的评估时刻，必须传「请求实际发生的时刻」，
-// 否则历史用量重建会套用当前时间段的费率，与库中已记录金额对不上。
-func EstimateRuleBreakdown(ctx context.Context, modelName, endpoint string, tokens TokenUsage, at time.Time) *BillingBreakdown {
-	return estimateRuleBreakdown(ctx, modelName, endpoint, tokens, at, false)
 }
 
 func estimateRuleBreakdown(ctx context.Context, modelName, endpoint string, tokens TokenUsage, at time.Time, failure bool) *BillingBreakdown {

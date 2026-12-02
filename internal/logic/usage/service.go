@@ -304,3 +304,5 @@ func truncate(value string, limit int) string {
 	}
 	return value[:limit]
 }
+
+type Service = sUsage

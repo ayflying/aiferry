@@ -1,5 +1,5 @@
 import type { UsageLog } from '../api/types'
-import { formatCost, formatPreciseCost } from './format'
+import { formatCost } from './format'
 
 /**
  * 失败请求的本次费用为零；价格快照只用于展示套餐、时段和单价。
@@ -8,8 +8,4 @@ import { formatCost, formatPreciseCost } from './format'
  */
 export function formatFailureCost(log: Pick<UsageLog, 'billingDetails'>): string {
   return formatCost(0, log.billingDetails?.currency)
-}
-
-export function formatFailureCostPrecise(log: Pick<UsageLog, 'billingDetails'>): string {
-  return formatPreciseCost(0, log.billingDetails?.currency)
 }

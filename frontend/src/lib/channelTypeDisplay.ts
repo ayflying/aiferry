@@ -29,11 +29,6 @@ export function channelTypeQueryLabel(channelType: Pick<ChannelType, 'config'>) 
 // 计数口径适配器：数值是额度/积分/Token，不是金额，不能套货币与汇率。
 const usageAdapters = ['qiniu_usage', 'workbuddy_credits']
 
-export function isUsageAdapter(channelType: Pick<ChannelType, 'config'> | undefined) {
-  const costs = channelType?.config.costs
-  return costs?.valueType === 'usage' || usageAdapters.includes(costs?.adapter || '')
-}
-
 export function isUsageMode(queryType?: string, queryMode?: string) {
   return queryType === 'usage' || usageAdapters.includes(queryMode || '')
 }

@@ -194,3 +194,5 @@ func (s *sAuth) View(user SessionUser) authapi.UserView {
 func (u SessionUser) String() string {
 	return fmt.Sprintf("%s(%d)", u.Name, u.Id)
 }
+
+type Service = sAuth

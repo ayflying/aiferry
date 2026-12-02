@@ -209,3 +209,5 @@ func normalizeCurrency(value string) string {
 	}
 	return value
 }
+
+type Service = sPricingCache

@@ -62,11 +62,6 @@ func (s *sRequestFirewall) SetSettings(settings adminapi.RequestFirewallSettings
 	s.nextRefresh = time.Now().Add(settingsRefreshInterval)
 }
 
-func (s *sRequestFirewall) Acquire(ctx context.Context, input RequestInput) (func(), *Rejection) {
-	s.refresh(ctx)
-	return s.acquireAt(input, time.Now())
-}
-
 // AcquireClient admits a request before API key authentication. This makes the
 // global and per-IP limits effective for malformed and invalid-key requests.
 func (s *sRequestFirewall) AcquireClient(ctx context.Context, input RequestInput) (func(), *Rejection) {
@@ -98,26 +93,6 @@ func (s *sRequestFirewall) refresh(ctx context.Context) {
 	if err == nil {
 		s.SetSettings(settings)
 	}
-}
-
-func (s *sRequestFirewall) acquireAt(input RequestInput, now time.Time) (func(), *Rejection) {
-	clientRelease, rejection := s.acquireClientAt(input.ClientIP, now)
-	if rejection != nil {
-		return nil, rejection
-	}
-	apiKeyRelease, rejection := s.acquireAPIKeyAt(input.APIKeyID, now)
-	if rejection != nil {
-		clientRelease()
-		return nil, rejection
-	}
-
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			apiKeyRelease()
-			clientRelease()
-		})
-	}, nil
 }
 
 func (s *sRequestFirewall) acquireClientAt(clientIP string, now time.Time) (func(), *Rejection) {
@@ -257,3 +232,5 @@ func retryAfter(entry *limiterEntry, perMinute int) int {
 func rejected(message string, retryAfterSeconds int) *Rejection {
 	return &Rejection{Message: message, RetryAfter: max(1, retryAfterSeconds)}
 }
+
+type Service = sRequestFirewall

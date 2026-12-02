@@ -77,7 +77,7 @@ func LoadCluster() (Cluster, Role, error) {
 		Role:                role,
 		NodeName:            strings.TrimSpace(os.Getenv("AIFERRY_NODE_NAME")),
 		NodeURL:             strings.TrimRight(strings.TrimSpace(os.Getenv("AIFERRY_NODE_URL")), "/"),
-		MasterNodeName:      strings.TrimSpace(env("AIFERRY_MASTER_NODE_NAME", "master")),
+		MasterNodeName:      env("AIFERRY_MASTER_NODE_NAME", "master"),
 		MasterURL:           strings.TrimRight(env("AIFERRY_MASTER_URL", ""), "/"),
 		Secret:              strings.TrimSpace(os.Getenv("AIFERRY_CLUSTER_SECRET")),
 		SyncInterval:        envSeconds("AIFERRY_SYNC_INTERVAL", 60),
@@ -93,9 +93,6 @@ func LoadCluster() (Cluster, Role, error) {
 	}
 	if cluster.BatchSize < 1 || cluster.BatchSize > 1000 {
 		return Cluster{}, role, gerror.New("AIFERRY_FLUSH_BATCH_SIZE must be between 1 and 1000")
-	}
-	if cluster.MasterNodeName == "" {
-		cluster.MasterNodeName = "master"
 	}
 	if cluster.NodeURL != "" {
 		parsed, parseErr := url.Parse(cluster.NodeURL)

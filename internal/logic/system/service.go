@@ -265,3 +265,5 @@ func failureKey(channelID uint64) string {
 func cooldownKey(channelID uint64) string {
 	return fmt.Sprintf("aiferry:channel:%d:cooldown", channelID)
 }
+
+type Service = sSystem

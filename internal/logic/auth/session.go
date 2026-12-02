@@ -72,22 +72,6 @@ func (s *sAuth) RequireUser(r *ghttp.Request) {
 	r.Middleware.Next()
 }
 
-func (s *sAuth) RequireAdmin(r *ghttp.Request) {
-	token := r.Cookie.Get(sessionCookieName).String()
-	user, err := s.Authenticate(r.Context(), token)
-	if err != nil {
-		writeUnauthorized(r)
-		return
-	}
-	if !s.IsAdmin(user) {
-		writeForbidden(r)
-		return
-	}
-	s.SetSessionCookie(r, token)
-	r.SetCtx(context.WithValue(r.Context(), userContextKey, user))
-	r.Middleware.Next()
-}
-
 // RequireCurrentAdmin 保护管理写操作。它不影响 Casdoor 用户完成登录，
 // 但仍保留本地管理员角色边界，防止“允许登录”被误解为“允许修改全局配置”。
 func (s *sAuth) RequireCurrentAdmin(r *ghttp.Request) {

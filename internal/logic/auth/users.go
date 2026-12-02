@@ -59,7 +59,6 @@ func (s *sAuth) syncUser(ctx context.Context, account casdoorAccount) (SessionUs
 		}
 	}
 
-	role = accountRole(account)
 	// AiFerry 的本地管理员授权优先于 Casdoor 角色，登录同步不能覆盖手动授权。
 	override := 0
 	if current.Id != 0 {

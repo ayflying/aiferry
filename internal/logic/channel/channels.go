@@ -439,3 +439,5 @@ func normalizeBackupBaseURLs(values []string, primaryBaseURL string) ([]string, 
 	}
 	return result, nil
 }
+
+type Service = sChannel

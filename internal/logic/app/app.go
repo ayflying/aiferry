@@ -55,3 +55,5 @@ func newHTTPClients() (*http.Client, *http.Client) {
 	directTransport.Proxy = nil
 	return &http.Client{Transport: transport}, &http.Client{Transport: directTransport}
 }
+
+type Service = sApp

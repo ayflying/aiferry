@@ -124,11 +124,6 @@ type attemptResult struct {
 	// outboundGateRejected 表示上游以渠道门校验（响应 code=11128）拒绝了这一跳。命中时
 	// 同一候选不再重试：重试只会继续喂「账号级拦截窗口」，还会白占一次尝试额度。
 	outboundGateRejected bool
-	// reasoningContent / reasoningField / reasoningToolCallIDs 是上游本轮返回的思考内容、
-	// 其字段名（方言）以及绑定的工具调用 id，用于按需回传给要求回传思考内容的 thinking 模式上游。
-	reasoningContent     string
-	reasoningField       string
-	reasoningToolCallIDs []string
 	// payloadCapture 聚合流式响应中实际写给客户端的正文与思考（客户端视角），供收发
 	// 报文落盘读取；非流式为 nil，由 service 层直接取 body。
 	payloadCapture *payloadStreamCapture
@@ -376,3 +371,5 @@ func (s *sRelay) Handle(ctx context.Context, writer http.ResponseWriter, incomin
 	}
 	return gerror.Wrap(ErrEligibleChannelsExhausted, "all eligible channels failed")
 }
+
+type Service = sRelay

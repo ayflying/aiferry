@@ -204,3 +204,5 @@ func formatRegion(region string) string {
 	}
 	return strings.Join(result, " / ")
 }
+
+type Service = sIPLocation

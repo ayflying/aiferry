@@ -58,15 +58,6 @@ func DropClientResponseHeader(name string) bool {
 	return dropClientResponseHeader(name)
 }
 
-func hopByHopHeader(name string) bool {
-	switch strings.ToLower(name) {
-	case "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade":
-		return true
-	default:
-		return false
-	}
-}
-
 func openAIError(kind, message string) []byte {
 	return OpenAIErrorResponse(kind, message)
 }

@@ -55,41 +55,6 @@ func TestIsAccountLevelFailure(t *testing.T) {
 	}
 }
 
-func TestIsCredentialScopedFailure(t *testing.T) {
-	cases := []struct {
-		name  string
-		input ModelDisableInput
-		want  bool
-	}{
-		{name: "余额不足", input: ModelDisableInput{Message: "insufficient_quota"}, want: true},
-		{name: "欠费变体", input: ModelDisableInput{Message: "该令牌额度已用尽"}, want: true},
-		{name: "402状态码", input: ModelDisableInput{Status: 402, Message: "402 Payment Required"}, want: true},
-		{name: "402未知文案", input: ModelDisableInput{Status: 402, Message: "upstream billing error"}, want: true},
-		{name: "模型不存在", input: ModelDisableInput{Status: 404, Message: "model not found"}, want: false},
-		{name: "限流", input: ModelDisableInput{Status: 429, Message: "rate limit exceeded"}, want: false},
-		{name: "网关错误", input: ModelDisableInput{Status: 502, Message: "bad gateway"}, want: false},
-		{name: "空输入", input: ModelDisableInput{}, want: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := isCredentialScopedFailure(tc.input); got != tc.want {
-				t.Fatalf("isCredentialScopedFailure(%+v) = %v, want %v", tc.input, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestModelDisableReason(t *testing.T) {
-	reason := modelDisableReason(ModelDisableInput{Status: 502, Message: "bad gateway", TimedOut: false})
-	if reason != "status_code=502, bad gateway" {
-		t.Fatalf("unexpected reason: %s", reason)
-	}
-	reason = modelDisableReason(ModelDisableInput{Message: "context deadline exceeded", TimedOut: true})
-	if reason != "timed_out=true, context deadline exceeded" {
-		t.Fatalf("unexpected reason: %s", reason)
-	}
-}
-
 func TestMatchesAutoDisableSkipsHealthyModelScenario(t *testing.T) {
 	// 确认普通失败在关闭自动禁用时完全不触发。
 	settings := DefaultResilienceSettings()
@@ -97,25 +62,6 @@ func TestMatchesAutoDisableSkipsHealthyModelScenario(t *testing.T) {
 	input := AutoDisableInput{ChannelModelID: 1, Status: 502, Message: "bad gateway"}
 	if IsAutoDisableMatch(settings, input) {
 		t.Fatal("auto disable disabled should never match")
-	}
-}
-
-// 回归：恢复巡检（model_test 来源）重测已禁用模型失败时，不得重复扣分或
-// 重新写入禁用标记——分数已在禁用时归零，重复处理只会让模型永远停留在
-// 禁用态（生产实测恢复巡检连测 190 次限流失败、每次归零的死循环）。
-func TestShouldSkipDisabledModelRetry(t *testing.T) {
-	now := &time.Time{}
-	if !shouldSkipDisabledModelRetry(AutoDisableSourceModelTest, now) {
-		t.Fatal("test-source failure on a disabled model must be skipped")
-	}
-	if shouldSkipDisabledModelRetry(AutoDisableSourceModelTest, nil) {
-		t.Fatal("test-source failure on an enabled model must still apply")
-	}
-	if shouldSkipDisabledModelRetry(AutoDisableSourceRelayRequest, now) {
-		t.Fatal("relay-source failures on disabled models must still apply (account-level path)")
-	}
-	if shouldSkipDisabledModelRetry("", now) {
-		t.Fatal("unknown source must not trigger skip")
 	}
 }
 

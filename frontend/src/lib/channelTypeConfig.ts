@@ -104,14 +104,6 @@ export const PRICING_PATH_FIELDS: Array<{ key: string; label: string; hint?: str
   { key: 'requestPricePath', label: '按次计费价格字段' },
 ]
 
-/** 常用端点名，仅作为新增端点时的输入建议。 */
-export const ENDPOINT_NAME_SUGGESTIONS = [
-  'chatCompletions', 'responses', 'embeddings', 'rerank', 'imagesGenerations', 'imagesEdits',
-  'audioSpeech', 'audioTranscriptions', 'audioTranslations', 'videoGenerations',
-  'videoRetrieve', 'videoContent', 'videoRemix', 'moderations', 'files', 'batches',
-  'fineTuningJobs', 'realtimeSessions', 'realtimeClientSecrets',
-]
-
 export function parseTypeConfigText(text: string): { config: TypeConfigRecord | null; error: string } {
   const trimmed = text.trim()
   if (!trimmed) return { config: null, error: '' }

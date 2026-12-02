@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { channelNameForID, channelStatusLabel, isChannelEnabled } from './channelDisplay'
-import { channelQueryValueLabel, channelTypeCostLabel, channelTypeQueryLabel, isCreditsQueryType, isUsageAdapter, isUsageMode } from './channelTypeDisplay'
+import { channelQueryValueLabel, channelTypeCostLabel, channelTypeQueryLabel, isCreditsQueryType, isUsageMode } from './channelTypeDisplay'
 
 describe('channel display helpers', () => {
   it('derives route availability from every blocking status', () => {
@@ -30,12 +30,10 @@ describe('channel display helpers', () => {
     const qiniuCosts = { config: { costs: { adapter: 'qiniu_costs' } } } as never
     expect(channelTypeCostLabel(qiniuCosts)).toBe('七牛预估费用')
     expect(channelTypeQueryLabel(qiniuCosts)).toBe('费用/余额查询')
-    expect(isUsageAdapter(qiniuCosts)).toBe(false)
     expect(channelQueryValueLabel(undefined, 'qiniu_costs')).toBe('预估费用')
-    const usage = { config: { costs: { adapter: 'qiniu_usage' } } } as never
-    expect(isUsageAdapter(usage)).toBe(true)
+    expect(isUsageMode(undefined, 'qiniu_usage')).toBe(true)
     expect(channelTypeQueryLabel({ config: { costs: { adapter: 'newapi_balance' } } } as never)).toBe('费用/余额查询')
-    expect(isUsageAdapter({ config: { costs: { adapter: 'sub2api_usage' } } } as never)).toBe(false)
+    expect(isUsageMode(undefined, 'sub2api_usage')).toBe(false)
     expect(channelQueryValueLabel(undefined, 'newapi_balance')).toBe('余额')
     expect(channelQueryValueLabel(undefined, 'siliconflow_balance')).toBe('余额')
     expect(channelQueryValueLabel(undefined, 'openrouter_credits')).toBe('余额')
@@ -45,7 +43,7 @@ describe('channel display helpers', () => {
   it('uses an explicit usage value type for custom adapters', () => {
     const usage = { config: { costs: { adapter: 'custom_json', valueType: 'usage' } } } as never
     expect(channelTypeQueryLabel(usage)).toBe('Token/积分用量查询')
-    expect(isUsageAdapter(usage)).toBe(true)
+    expect(isUsageMode('usage', 'custom_json')).toBe(true)
     expect(channelQueryValueLabel('usage', 'custom_json')).toBe('用量')
   })
 
@@ -55,7 +53,6 @@ describe('channel display helpers', () => {
     const workbuddy = { config: { costs: { adapter: 'workbuddy_credits' } } } as never
     expect(channelTypeCostLabel(workbuddy)).toBe('积分余额')
     expect(channelTypeQueryLabel(workbuddy)).toBe('积分余额查询')
-    expect(isUsageAdapter(workbuddy)).toBe(true)
     // 渠道列表只拿到 costQueryMode（没有 valueType），也必须判成计数口径。
     expect(isUsageMode(undefined, 'workbuddy_credits')).toBe(true)
     expect(channelQueryValueLabel(undefined, 'workbuddy_credits')).toBe('积分余额')

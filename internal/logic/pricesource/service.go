@@ -194,3 +194,5 @@ func normalizeStatus(value int) int {
 	}
 	return 1
 }
+
+type Service = sPriceSource

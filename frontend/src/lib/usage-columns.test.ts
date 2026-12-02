@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UsageLog } from '../api/types'
-import { REQUIRED_USAGE_COLUMNS_MIN_WIDTH, REQUIRED_USAGE_COLUMNS_WIDTH, USAGE_COLUMN_WIDTHS, usageColumnLayout, usageDetailHint, visibleUsageColumns, type UsageColumnKey } from './usage-columns'
+import { REQUIRED_USAGE_COLUMNS_MIN_WIDTH, REQUIRED_USAGE_COLUMNS_WIDTH, USAGE_COLUMN_WIDTHS, usageColumnLayout, usageDetailHint, type UsageColumnKey } from './usage-columns'
 
 function usageRow(overrides: Partial<UsageLog> = {}): UsageLog {
   return {
@@ -39,18 +39,18 @@ describe('usage columns', () => {
   })
 
   it('1440 宽度只补「用户」列', () => {
-    const columns = visibleUsageColumns(1100, { isAdmin: true })
+    const columns = new Set(usageColumnLayout(1100, { isAdmin: true }).columns)
     expect(columns.has('user')).toBe(true)
     expect(columns.has('stream')).toBe(false)
   })
 
   it('1366 宽度放不下可选列时只保留必显列', () => {
-    const columns = visibleUsageColumns(1040, { isAdmin: true })
+    const columns = usageColumnLayout(1040, { isAdmin: true }).columns
     expect([...columns].sort()).toEqual([...REQUIRED_KEYS].sort())
   })
 
   it('普通用户没有「用户」列，剩余宽度会留给「流式」列', () => {
-    const columns = visibleUsageColumns(1180, { isAdmin: false })
+    const columns = new Set(usageColumnLayout(1180, { isAdmin: false }).columns)
     expect(columns.has('user')).toBe(false)
     expect(columns.has('stream')).toBe(true)
   })

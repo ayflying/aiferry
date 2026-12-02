@@ -8,18 +8,34 @@ import (
 	adminapi "github.com/yunloli/aiferry/api/admin"
 )
 
+func acquireBothAt(service *sRequestFirewall, input RequestInput, now time.Time) (func(), *Rejection) {
+	clientRelease, rejection := service.acquireClientAt(input.ClientIP, now)
+	if rejection != nil {
+		return nil, rejection
+	}
+	apiKeyRelease, rejection := service.acquireAPIKeyAt(input.APIKeyID, now)
+	if rejection != nil {
+		clientRelease()
+		return nil, rejection
+	}
+	return func() {
+		apiKeyRelease()
+		clientRelease()
+	}, nil
+}
+
 func TestFirewallLimitsConcurrentRequestsAndReleasesSlots(t *testing.T) {
 	service := New(nil)
 	service.SetSettings(testSettings())
-	first, rejection := service.acquireAt(RequestInput{ClientIP: "203.0.113.10", APIKeyID: 1}, time.Now())
+	first, rejection := acquireBothAt(service, RequestInput{ClientIP: "203.0.113.10", APIKeyID: 1}, time.Now())
 	if rejection != nil {
 		t.Fatalf("first request rejected: %+v", rejection)
 	}
-	if _, rejection = service.acquireAt(RequestInput{ClientIP: "203.0.113.11", APIKeyID: 2}, time.Now()); rejection == nil {
+	if _, rejection = acquireBothAt(service, RequestInput{ClientIP: "203.0.113.11", APIKeyID: 2}, time.Now()); rejection == nil {
 		t.Fatal("second concurrent request must be rejected by global limit")
 	}
 	first()
-	if _, rejection = service.acquireAt(RequestInput{ClientIP: "203.0.113.11", APIKeyID: 2}, time.Now()); rejection != nil {
+	if _, rejection = acquireBothAt(service, RequestInput{ClientIP: "203.0.113.11", APIKeyID: 2}, time.Now()); rejection != nil {
 		t.Fatalf("released slot must be reusable: %+v", rejection)
 	}
 }
@@ -35,19 +51,24 @@ func TestFirewallLimitsRatePerAPIKeyWithoutWritingPersistentState(t *testing.T) 
 	service.SetSettings(settings)
 	now := time.Now()
 	for range 2 {
-		release, rejection := service.acquireAt(RequestInput{ClientIP: "203.0.113.10", APIKeyID: 1}, now)
+		release, rejection := acquireBothAt(service, RequestInput{ClientIP: "203.0.113.10", APIKeyID: 1}, now)
 		if rejection != nil {
 			t.Fatalf("allowed request rejected: %+v", rejection)
 		}
 		release()
 	}
-	if _, rejection := service.acquireAt(RequestInput{ClientIP: "203.0.113.11", APIKeyID: 1}, now); rejection == nil || rejection.RetryAfter < 1 {
+	if _, rejection := acquireBothAt(service, RequestInput{ClientIP: "203.0.113.11", APIKeyID: 1}, now); rejection == nil || rejection.RetryAfter < 1 {
 		t.Fatalf("API key rate limit was not enforced: %+v", rejection)
 	}
-	if release, rejection := service.Acquire(context.Background(), RequestInput{ClientIP: "203.0.113.11", APIKeyID: 2}); rejection != nil {
+	clientRel, rejection := service.AcquireClient(context.Background(), RequestInput{ClientIP: "203.0.113.11"})
+	if rejection != nil {
+		t.Fatalf("client admission failed: %+v", rejection)
+	}
+	defer clientRel()
+	if keyRel, rejection := service.AcquireAPIKey(RequestInput{APIKeyID: 2}); rejection != nil {
 		t.Fatalf("different API key should have an independent bucket: %+v", rejection)
 	} else {
-		release()
+		keyRel()
 	}
 }
 
@@ -90,11 +111,17 @@ func TestFirewallCanBeDisabled(t *testing.T) {
 	settings.Enabled = false
 	service.SetSettings(settings)
 	for range 3 {
-		if release, rejection := service.Acquire(context.Background(), RequestInput{ClientIP: "203.0.113.10", APIKeyID: 1}); rejection != nil {
-			t.Fatalf("disabled firewall rejected request: %+v", rejection)
-		} else {
-			release()
+		clientRel, rejection := service.AcquireClient(context.Background(), RequestInput{ClientIP: "203.0.113.10"})
+		if rejection != nil {
+			t.Fatalf("disabled firewall rejected client request: %+v", rejection)
 		}
+		keyRel, rejection := service.AcquireAPIKey(RequestInput{APIKeyID: 1})
+		if rejection != nil {
+			clientRel()
+			t.Fatalf("disabled firewall rejected key request: %+v", rejection)
+		}
+		keyRel()
+		clientRel()
 	}
 }
 

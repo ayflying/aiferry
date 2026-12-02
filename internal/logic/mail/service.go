@@ -195,3 +195,5 @@ func validRecipient(value string) bool {
 func encodeHeader(value string) string {
 	return mime.QEncoding.Encode("UTF-8", value)
 }
+
+type Service = sMail
