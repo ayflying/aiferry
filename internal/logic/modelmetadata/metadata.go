@@ -1,23 +1,16 @@
 package modelmetadata
 
 import (
-	"github.com/gogf/gf/v2/errors/gerror"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/gogf/gf/v2/errors/gerror"
+
+	adminapi "github.com/yunloli/aiferry/api/admin"
 )
 
-// Null means unknown/inherit; empty modalities and false are explicit overrides.
-type Metadata struct {
-	DisplayName      *string  `json:"display_name"`
-	Description      *string  `json:"description"`
-	ContextLength    *int64   `json:"context_length"`
-	MaxOutputTokens  *int64   `json:"max_output_tokens"`
-	InputModalities  []string `json:"input_modalities"`
-	OutputModalities []string `json:"output_modalities"`
-	Tools            *bool    `json:"-"`
-	Reasoning        *bool    `json:"reasoning"`
-	StructuredOutput *bool    `json:"structured_output"`
-}
+// Metadata 复用 api/admin 中的契约定义，保持 internal/logic 单向依赖 api。
+type Metadata = adminapi.ModelMetadata
 
 func Validate(m Metadata) error {
 	if m.DisplayName != nil && utf8.RuneCountInString(*m.DisplayName) > 191 {

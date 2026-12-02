@@ -137,9 +137,6 @@ func (s *sChannel) upstreamAuthKey(cipher string, tolerate bool) (string, error)
 		}
 		return "", gerror.New("channel credential is required")
 	}
-	if isRetiredCredential(cipher) {
-		return "", gerror.New("该登录凭据已停用，无法转发")
-	}
 	key, err := s.app.Secrets.Decrypt(cipher)
 	if err != nil {
 		return "", err

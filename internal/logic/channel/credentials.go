@@ -180,9 +180,6 @@ func (s *sChannel) RevealCredential(ctx context.Context, channelID, credentialID
 	if strings.TrimSpace(credential.ApiKeyCipher) == "" {
 		return "", gerror.New("该密钥未保存密文，无法恢复明文")
 	}
-	if isRetiredCredential(credential.ApiKeyCipher) {
-		return "", gerror.New("该登录凭据已停用，无法显示")
-	}
 	plainText, err := s.app.Secrets.Decrypt(credential.ApiKeyCipher)
 	if err != nil {
 		return "", gerror.Wrap(err, "decrypt channel credential")

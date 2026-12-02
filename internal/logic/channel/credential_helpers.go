@@ -1,10 +1,28 @@
 package channel
 
 import (
+	"errors"
 	"strings"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/gogf/gf/v2/errors/gerror"
 
 	"github.com/yunloli/aiferry/internal/logic/channeltype"
 )
+
+// 旧的密封凭据仍可能存在于数据库中；不得将其当作普通 API key 显示或转发。
+func isRetiredCredential(value string) bool {
+	return strings.HasPrefix(value, "aiferry:gemini-oauth:v1:")
+}
+
+// credentialInsertError 不将带密文和哈希的数据库 SQL 返回给管理端。
+func credentialInsertError(err error) error {
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+		return gerror.New("该渠道已添加相同密钥")
+	}
+	return gerror.New("保存上游密钥失败，请稍后重试")
+}
 
 // populateCredentialLoginView 仅判断凭据能否显式重新登录；不会调用上游。
 func (s *sChannel) populateCredentialLoginView(view *CredentialView, adapter string, row credentialRow) {
