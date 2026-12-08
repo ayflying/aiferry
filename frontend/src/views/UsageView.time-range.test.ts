@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { ElDatePicker } from 'element-plus'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -48,7 +48,8 @@ describe('usage page time range picker', () => {
         directives: { loading: {} },
       },
     })
-    await nextTick()
+    await flushPromises()
+    apiGetMock.mockClear()
 
     const picker = wrapper.findComponent(ElDatePicker)
     expect(picker.exists()).toBe(true)
@@ -73,7 +74,7 @@ describe('usage page time range picker', () => {
     const confirmBtn = document.body.querySelector('.el-picker-panel__footer .is-plain') as HTMLButtonElement | null
     expect(confirmBtn).not.toBeNull()
     confirmBtn!.click()
-    await nextTick()
+    await flushPromises()
 
     const inputs = picker.findAll('input.el-range-input')
     expect(inputs).toHaveLength(2)
@@ -82,8 +83,8 @@ describe('usage page time range picker', () => {
 
     // 验证提交给 /usage 的结束时间完整覆盖所选结束日的最后一毫秒
     const usageCalls = apiGetMock.mock.calls.filter(([path]) => path === '/usage')
-    expect(usageCalls.length).toBeGreaterThanOrEqual(2)
-    const lastQuery = usageCalls[usageCalls.length - 1][1] as { startAt: string; endAt: string }
+    expect(usageCalls).toHaveLength(1)
+    const lastQuery = usageCalls[0][1] as { startAt: string; endAt: string }
     const start = new Date(lastQuery.startAt)
     const end = new Date(lastQuery.endAt)
     expect([start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds()]).toEqual([0, 0, 0, 0])
