@@ -21,6 +21,12 @@ const props = defineProps<{ userId?: number }>()
 const store = useAppStore()
 const auth = useAuthStore()
 const loading = ref(false)
+// 日期范围选择器的默认起止时刻：左侧 00:00:00、右侧 23:59:59，
+// 避免在日历上重新点选起止日期时结束时间落回 00:00:00 而漏掉结束当天的记录。
+const defaultTimeRange: [Date, Date] = [
+  new Date(2000, 1, 1, 0, 0, 0),
+  new Date(2000, 1, 1, 23, 59, 59),
+]
 const timeRange = ref(props.userId !== undefined ? recentRange(30) : todayRange())
 const page = ref<UsagePage>({ items: [], summary: { requests: 0, estimatedCost: 0 }, startAt: timeRange.value[0].toISOString(), endAt: endOfSecond(timeRange.value[1]).toISOString(), total: 0, page: 1, pageSize: 20 })
 const filters = reactive({ model: '', userId: undefined as number | undefined, channelId: undefined as number | undefined, apiKeyId: undefined as number | undefined, startAt: timeRange.value[0].toISOString(), endAt: endOfSecond(timeRange.value[1]).toISOString(), page: 1, pageSize: 20 })
@@ -169,7 +175,7 @@ onMounted(() => {
   <div v-loading="loading" class="page-stack">
     <div class="page-toolbar usage-toolbar">
       <div class="toolbar-group usage-filters">
-        <el-date-picker v-model="timeRange" class="filter-range" type="datetimerange" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" :clearable="false" :editable="false" @change="changeTimeRange" />
+        <el-date-picker v-model="timeRange" class="filter-range" type="datetimerange" :default-time="defaultTimeRange" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" :clearable="false" :editable="false" @change="changeTimeRange" />
         <el-input v-model="filters.model" class="filter-input" clearable placeholder="模型名称" @keyup.enter="search" />
         <el-select v-if="isAdmin && !embeddedForUser" v-model="filters.userId" class="filter-select" filterable placeholder="选择用户"><el-option v-for="item in users" :key="item.id" :label="item.nickname" :value="item.id" /></el-select>
         <el-select v-if="isAdmin" v-model="filters.channelId" class="filter-select" clearable placeholder="全部渠道"><el-option v-for="item in store.channels" :key="item.id" :label="item.name" :value="item.id" /></el-select>
