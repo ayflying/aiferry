@@ -120,6 +120,12 @@ func TestWorkBuddyIdentityClauseBreak(t *testing.T) {
 			want:  "You " + z + "are " + z + "interacting " + z + "with " + z + "the " + z + "user " + z + "through " + z + "the " + z + "DeepSeek " + z + "Harness",
 			plain: "Please. You are interacting with the user through the DeepSeek Harness Web GUI.",
 		},
+		{
+			name:  "改词后的 running inside / running on / working inside 从句同样逐词打断",
+			text:  "You are an AI agent running inside the harness. You are a coding agent running on the deepseek-flash model. You are working with the user inside the harness Web GUI.",
+			want:  "You " + z + "are " + z + "a " + z + "coding " + z + "agent " + z + "running " + z + "on " + z + "the deepseek-flash model.",
+			plain: "You are an AI agent running inside the harness. You are a coding agent running on the deepseek-flash model. You are working with the user inside the harness Web GUI.",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

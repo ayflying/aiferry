@@ -156,14 +156,11 @@ func IsWorkBuddyGateFailure(channelType string, status int, body []byte) bool {
 	return bytes.Contains(body, []byte(`"code":11128`)) || bytes.Contains(body, []byte(`"code": 11128`))
 }
 
-// workBuddyIdentityClause 匹配 agent 提示开场身份从句（对应参考实现 5.11.0
-// 的 IDENTITY_CLAUSE）。上游自 2026-10 起按大小写不敏感的整段子串拦截，
-// 其中 “You are a coding agent powered by the <model> model.” 一句没有相邻
-// 大写词对、没有句中逗号、终结句点落在指纹之外——稀疏扰动的全部规则对它
-// 零命中（0.6.25 生产实证 afreq_862d819d：三发扰动体仍全部 11128
-// “request illegal”）。模型名可变，因此只匹配到 “powered by” 为止，可变
-// 尾部交给从句内处处打断兜底。
-var workBuddyIdentityClause = regexp.MustCompile(`(?i)(you)(\s+are\s+(?:(?:an?\s+)?[\w-]*\s*agent\s+powered\s+by|interacting\s+with\s+the\s+user\s+through\s+the\s+deepseek\s+harness))`)
+// workBuddyIdentityClause 匹配 agent 提示开场身份从句（同步自参考实现最新
+// IDENTITY_CLAUSE）：同时覆盖原文与改词层输出的同义写法（running on the /
+// running inside the harness / working with the user inside the harness web gui），
+// 让原始字节子串匹配型网关在改词后也继续具备从句逐词打断的第二道防线。
+var workBuddyIdentityClause = regexp.MustCompile(`(?i)(you)(\s+are\s+(?:(?:an?\s+)?[\w-]*\s*agent\s+(?:powered\s+by|running\s+on\s+the|running\s+inside\s+the\s+harness)|(?:interacting\s+with\s+the\s+user\s+through\s+the\s+deepseek\s+harness|working\s+with\s+the\s+user\s+inside\s+the\s+harness\s+web\s+gui)))`)
 
 // workBuddyWhitespace 匹配从句内的空白串；断点插在每个空白串之后，保留
 // 原有间距，阅读与分词看到的词序不变。

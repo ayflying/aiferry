@@ -163,13 +163,106 @@ func TestRewriteWorkBuddyFingerprintPhrasesDeveloperOnly(t *testing.T) {
 			t.Fatalf("developer 里仍有原指纹: %q", rule.from)
 		}
 	}
-	if !strings.Contains(head, "You are an AI agent running inside DeepSeek Harness") {
+	if !strings.Contains(head, "You are an AI agent running inside the harness") {
 		t.Fatal("developer 里缺少同义写法")
+	}
+	if strings.Contains(head, "DeepSeek Harness") {
+		t.Fatalf("developer 改写后不得继续残留品牌词: %q", head)
 	}
 	// user 与 tool 是用户原话与工具输出，一律不动。
 	for _, index := range []int{1, 2} {
 		if messages[index]["content"] != "You are an AI agent powered by DeepSeek Harness" {
 			t.Fatalf("第 %d 条消息不应被改动: %v", index, messages[index]["content"])
 		}
+	}
+}
+
+// TestRewriteWorkBuddyFingerprintPhrases20261209Sample 复现 2026-12-09 生产实证
+// afreq_6a2b6a85 / afreq_4ab23c8e：旧改词表在改写后仍残留 "DeepSeek Harness"
+// 品牌词（#319），且漏改 runtime context checkout 句（#293/#295）与 Web GUI
+// 第二句 "without naming another target, they mean this GUI."（#167）。
+func TestRewriteWorkBuddyFingerprintPhrases20261209Sample(t *testing.T) {
+	sample := strings.Join([]string{
+		"You are an AI agent powered by DeepSeek Harness.",
+		"You are a coding agent powered by the deepseek-flash model.",
+		"The runtime context names the DeepSeek Harness implementation checkout. Use pwd to determine the current working directory.",
+		`You are interacting with the user through the DeepSeek Harness Web GUI whose URL the runtime context names. When the user refers to "this page", "this GUI", or "this app" without naming another target, they mean this GUI.`,
+	}, "\n\n")
+	body, _ := json.Marshal(map[string]any{
+		"messages": []map[string]any{
+			{"role": "system", "content": sample},
+		},
+	})
+	got, ok := RewriteWorkBuddyFingerprintPhrases(body)
+	if !ok {
+		t.Fatal("2026-12-09 生产样本必须命中改词表")
+	}
+	var payload struct {
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(got, &payload); err != nil {
+		t.Fatal(err)
+	}
+	rewritten := payload.Messages[0].Content
+	for _, forbidden := range []string{
+		"DeepSeek Harness",
+		"without naming another target, they mean this GUI.",
+		"they mean this GUI.",
+		"The runtime context names the DeepSeek Harness implementation checkout.",
+	} {
+		if strings.Contains(rewritten, forbidden) {
+			t.Fatalf("改写后仍含已登记指纹 %q:\n%s", forbidden, rewritten)
+		}
+	}
+	for _, expected := range []string{
+		"You are an AI agent running inside the harness.",
+		"You are a coding agent running on the deepseek-flash model.",
+		"The runtime context names the local implementation checkout.",
+		"You are working with the user inside the harness Web GUI",
+		"and names no other target, the interface described here is meant.",
+	} {
+		if !strings.Contains(rewritten, expected) {
+			t.Fatalf("改写后缺少预期同义句 %q:\n%s", expected, rewritten)
+		}
+	}
+	if second, again := RewriteWorkBuddyFingerprintPhrases(got); again || !bytes.Equal(got, second) {
+		t.Fatal("2026-12-09 生产样本改写必须幂等")
+	}
+}
+
+func TestRewriteWorkBuddyFingerprintPatternsAndTypelessPart(t *testing.T) {
+	body, _ := json.Marshal(map[string]any{
+		"messages": []map[string]any{
+			{"role": "system", "content": []map[string]any{
+				// #315：省略 type 的文本 part 同样必须参与改词
+				{"text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.\nYou are Grok 4.6 built by xAI.\nYou are a helpful model trained by OpenAI.\nThe product X released by OpenAI in 2023 stays untouched."},
+			}},
+		},
+	})
+	got, ok := RewriteWorkBuddyFingerprintPhrases(body)
+	if !ok {
+		t.Fatal("第三方 CLI 身份行与无 type 文本 part 必须命中改词")
+	}
+	var payload struct {
+		Messages []struct {
+			Content []map[string]string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(got, &payload); err != nil {
+		t.Fatal(err)
+	}
+	rewritten := payload.Messages[0].Content[0]["text"]
+	for _, forbidden := range []string{"Claude Code", "Grok 4.6", "trained by OpenAI"} {
+		if strings.Contains(rewritten, forbidden) {
+			t.Fatalf("第三方 CLI 身份句未改写 (%q):\n%s", forbidden, rewritten)
+		}
+	}
+	if !strings.Contains(rewritten, "The product X released by OpenAI in 2023 stays untouched.") {
+		t.Fatalf("普通陈述句不应被误改:\n%s", rewritten)
+	}
+	if second, again := RewriteWorkBuddyFingerprintPhrases(got); again || !bytes.Equal(got, second) {
+		t.Fatal("第三方 CLI 正则改写必须幂等")
 	}
 }

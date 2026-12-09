@@ -20,7 +20,7 @@
 仅对 `workbuddy` 渠道的上游 `/chat/completions` 请求生效（Responses 等协议先经协议转换层转成 Chat，再执行本处理）；其他渠道不变：
 
 1. **请求头规范化**：对空 `User-Agent` 或通用 HTTP/SDK 库标识使用真实 `aiferry/<运行版本>`，具名客户端标识保留，不伪造官方客户端身份或设备风控头。
-2. **指纹改词（`workbuddy_fingerprint.go`）**：在请求组装阶段执行 `RewriteWorkBuddyFingerprintPhrases`，仅将 `system`/`assistant` 文本中的已知渠道指纹短语改写为等价表述，不修改 `user`/`tool` 消息、工具定义与图片 part。
+2. **指纹改词（`workbuddy_fingerprint.go`）**：在请求组装阶段执行 `RewriteWorkBuddyFingerprintPhrases`，将 `system`/`developer`/`assistant` 文本（含省略 `type` 的文本 part）中的已登记渠道指纹短语（去除改写目标里的 `DeepSeek Harness` 品牌词，补齐 Web GUI 第二句与 runtime context checkout 句）及第三方 CLI 身份行正则改写为等价表述，不修改 `user`/`tool` 消息、工具定义与图片 part。
 3. **消息结构与零宽扰动（`workbuddy_body.go`）**：
    - 将 `developer` 角色规范化为 `system`，缺失首条 `system` 时补默认开场；
    - 对命中身份前缀或身份从句（`IDENTITY_CLAUSE`）的 `system`/`assistant` 文本执行幂等中性化与 U+200B 零宽空格打断；
