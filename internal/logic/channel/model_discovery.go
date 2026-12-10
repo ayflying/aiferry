@@ -105,11 +105,18 @@ func (s *sChannel) discoveryCredentialCiphers(ctx context.Context, channel entit
 
 func discoveryCredentialCiphersFromRows(rows []credentialRow) []string {
 	ciphers := make([]string, 0, len(rows))
+	hasKeyless := false
 	for _, row := range rows {
 		if strings.TrimSpace(row.ApiKeyCipher) == "" {
+			hasKeyless = true
 			continue
 		}
 		ciphers = append(ciphers, row.ApiKeyCipher)
+	}
+	// 无密钥渠道（如本地 Ollama）只有 ApiKeyCipher 为空的启用凭据：
+	// 没有任何带密钥凭据时保留一次空密文尝试，避免模型发现误报无可用凭证。
+	if len(ciphers) == 0 && hasKeyless {
+		return []string{""}
 	}
 	return ciphers
 }
@@ -121,17 +128,18 @@ func (s *sChannel) fetchDiscoveredModelsWithFailover(ctx context.Context, channe
 	var lastErr error
 	for _, cipher := range credentials {
 		body, err := s.fetchUpstreamJSON(ctx, channel, cipher, upstreamJSONRequest{
-			Method:       config.Models.Method,
-			Endpoint:     endpoint,
-			AuthType:     config.Models.AuthType,
-			HeaderName:   config.Models.HeaderName,
-			HeaderPrefix: config.Models.HeaderPrefix,
-			BodyLimit:    4 << 20,
-			RequestError: "create model discovery request",
-			FetchError:   "fetch upstream models",
-			ReadError:    "read upstream models",
-			InvalidError: "upstream model query returned invalid JSON",
-			StatusError:  upstreamModelQueryError,
+			Method:             config.Models.Method,
+			Endpoint:           endpoint,
+			AuthType:           config.Models.AuthType,
+			HeaderName:         config.Models.HeaderName,
+			HeaderPrefix:       config.Models.HeaderPrefix,
+			TolerateMissingKey: tolerateKeylessChannelCredential(config.Models.AuthType, true, cipher),
+			BodyLimit:          4 << 20,
+			RequestError:       "create model discovery request",
+			FetchError:         "fetch upstream models",
+			ReadError:          "read upstream models",
+			InvalidError:       "upstream model query returned invalid JSON",
+			StatusError:        upstreamModelQueryError,
 		})
 		if err == nil {
 			return body, nil

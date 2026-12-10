@@ -154,3 +154,12 @@ func setUpstreamAuthHeader(req *http.Request, spec UpstreamAuthSpec, key string)
 	}
 	req.Header.Set(spec.HeaderName, spec.HeaderPrefix+key)
 }
+
+// tolerateKeylessChannelCredential 判断已选中的渠道凭据是否应按「无密钥渠道」放行。
+// Ollama 等本地服务在 channel_credentials 中存有一条 ApiKeyCipher 为空的启用记录；
+// 移除主密钥加密改为明文存库后，该字段不再是非空密文而是空串。
+// 仅在 authType=channel_key 且确实存在该凭据记录时放行（不写鉴权头），
+// management_key 缺失仍严格报错。
+func tolerateKeylessChannelCredential(authType string, hasCredential bool, credentialCipher string) bool {
+	return authType == channeltype.AuthChannelKey && hasCredential && strings.TrimSpace(credentialCipher) == ""
+}

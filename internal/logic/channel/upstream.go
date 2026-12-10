@@ -12,12 +12,13 @@ import (
 )
 
 type upstreamJSONRequest struct {
-	Method       string
-	Endpoint     string
-	AuthType     string
-	HeaderName   string
-	HeaderPrefix string
-	BodyLimit    int64
+	Method             string
+	Endpoint           string
+	AuthType           string
+	HeaderName         string
+	HeaderPrefix       string
+	TolerateMissingKey bool
+	BodyLimit          int64
 	// SkipClientIdentity 为真时不注入渠道的客户端身份头。少数上游路由
 	// （如 WorkBuddy 官网额度接口）属于网页会话域，chat 身份头反而会被
 	// 会话门当成跨站请求拒绝，需要它们自己指定更"浏览器"的请求特征。
@@ -46,6 +47,7 @@ func (s *sChannel) fetchUpstreamJSON(ctx context.Context, channel entity.Channel
 		ManagementKeyCipher: channel.ManagementKeyCipher,
 		OrganizationID:      channel.OrganizationId,
 		ProjectID:           channel.ProjectId,
+		TolerateMissingKey:  input.TolerateMissingKey,
 	}); err != nil {
 		return nil, err
 	}

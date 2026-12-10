@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	adminapi "github.com/yunloli/aiferry/api/admin"
 	"github.com/yunloli/aiferry/internal/config"
 	"github.com/yunloli/aiferry/internal/logic/app"
 	"github.com/yunloli/aiferry/internal/logic/channeltype"
 	"github.com/yunloli/aiferry/internal/logic/secret"
+	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 // newUpstreamAuthTestService 构造带内置渠道类型表与真实加解密能力的渠道服务，
@@ -170,5 +173,82 @@ func TestDefaultUpstreamAuthSpecIsBearerChannelKey(t *testing.T) {
 	resolved, err := svc.UpstreamAuthSpecForChannelType(context.Background(), "  ")
 	if err != nil || resolved != spec {
 		t.Fatalf("blank channel type should fall back to default: %+v err=%v", resolved, err)
+	}
+}
+
+func TestTolerateKeylessChannelCredential(t *testing.T) {
+	if !tolerateKeylessChannelCredential(channeltype.AuthChannelKey, true, "") {
+		t.Fatal("existing keyless channel_key credential should be tolerated")
+	}
+	if !tolerateKeylessChannelCredential(channeltype.AuthChannelKey, true, "   ") {
+		t.Fatal("existing whitespace-only channel_key credential should be tolerated")
+	}
+	if tolerateKeylessChannelCredential(channeltype.AuthChannelKey, false, "") {
+		t.Fatal("missing credential record must not be tolerated")
+	}
+	if tolerateKeylessChannelCredential(channeltype.AuthManagementKey, true, "") {
+		t.Fatal("management_key must not tolerate missing key")
+	}
+	if tolerateKeylessChannelCredential(channeltype.AuthChannelKey, true, "sk-real") {
+		t.Fatal("non-empty key does not need keyless tolerance")
+	}
+}
+
+func TestModelEndpointAllowsKeylessChannel(t *testing.T) {
+	var seenAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","choices":[{"message":{"role":"assistant","content":"OK"}}],"usage":{"prompt_tokens":5,"completion_tokens":2}}`))
+	}))
+	defer upstream.Close()
+
+	svc, _ := newUpstreamAuthTestService(t, `{"models":{"path":"/models","idPath":"id","authType":"channel_key","headerName":"Authorization","headerPrefix":"Bearer "},"costs":{"adapter":"none"}}`)
+	svc.app.HTTP = upstream.Client()
+	_, typeConfig, err := svc.types.GetByCode(context.Background(), "auth_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	channel := entity.Channels{Name: "sonow-job", Type: "auth_fixture", BaseUrl: upstream.URL}
+	model := entity.ChannelModels{Id: 200, PublicName: "qwen3.5:9b", UpstreamName: "qwen3.5:9b"}
+
+	result, _, _, err := svc.testModelEndpoint(
+		context.Background(),
+		channel,
+		RouteCredential{ID: 1, APIKeyCipher: ""},
+		typeConfig,
+		adminapi.SystemResilienceSettingsInput{},
+		model,
+		AdvancedConfig{},
+		upstream.URL,
+		"chat",
+		false,
+	)
+	if err != nil {
+		t.Fatalf("keyless channel testModelEndpoint returned error: %v", err)
+	}
+	if !result.Success || result.HTTPStatus != http.StatusOK {
+		t.Fatalf("expected successful probe for keyless channel, got: %+v", result)
+	}
+	if seenAuth != "" {
+		t.Fatalf("keyless channel must not send Authorization header, got %q", seenAuth)
+	}
+
+	// 未持有凭据行（ID=0）仍应快速失败，不误放行未配置凭据的渠道。
+	_, _, _, err = svc.testModelEndpoint(
+		context.Background(),
+		channel,
+		RouteCredential{},
+		typeConfig,
+		adminapi.SystemResilienceSettingsInput{},
+		model,
+		AdvancedConfig{},
+		upstream.URL,
+		"chat",
+		false,
+	)
+	if err == nil {
+		t.Fatal("expected error when no credential record is selected")
 	}
 }

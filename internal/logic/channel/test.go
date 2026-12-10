@@ -230,6 +230,7 @@ func (s *sChannel) testModelEndpoint(ctx context.Context, channel entity.Channel
 		ManagementKeyCipher: channel.ManagementKeyCipher,
 		OrganizationID:      channel.OrganizationId,
 		ProjectID:           channel.ProjectId,
+		TolerateMissingKey:  tolerateKeylessChannelCredential(authSpec.AuthType, credential.ID > 0, credential.APIKeyCipher),
 	}); err != nil {
 		return TestResult{}, path, usage.TokenUsage{}, err
 	}

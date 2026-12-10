@@ -1,10 +1,14 @@
 package channel
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/yunloli/aiferry/internal/model/entity"
 )
 
 // upstreamModelQueryError 是模型发现唯一的状态错误构造入口，鉴权判定必须建在它上面，
@@ -63,5 +67,44 @@ func TestDiscoveryCredentialCiphersFromRows(t *testing.T) {
 	}
 	if empty := discoveryCredentialCiphersFromRows(nil); len(empty) != 0 {
 		t.Fatalf("no rows should yield no ciphers, got %v", empty)
+	}
+	// 无密钥渠道（如 Ollama）下只有一条空密文启用凭据时，必须保留一次空密文尝试。
+	keyless := discoveryCredentialCiphersFromRows([]credentialRow{{Id: 1, ApiKeyCipher: ""}})
+	if len(keyless) != 1 || keyless[0] != "" {
+		t.Fatalf("keyless-only rows should yield single empty cipher, got %v", keyless)
+	}
+}
+
+func TestFetchDiscoveredModelsWithFailoverAllowsKeylessChannel(t *testing.T) {
+	var seenAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"qwen3.5:9b"}]}`))
+	}))
+	defer upstream.Close()
+
+	svc, _ := newUpstreamAuthTestService(t, `{"models":{"method":"GET","path":"/models","listPath":"data","idPath":"id","authType":"channel_key","headerName":"Authorization","headerPrefix":"Bearer "},"costs":{"adapter":"none"}}`)
+	svc.app.HTTP = upstream.Client()
+	_, config, err := svc.types.GetByCode(context.Background(), "auth_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := svc.fetchDiscoveredModelsWithFailover(
+		context.Background(),
+		entity.Channels{Name: "sonow-job", Type: "auth_fixture", BaseUrl: upstream.URL},
+		config,
+		upstream.URL+"/models",
+		[]string{""},
+	)
+	if err != nil {
+		t.Fatalf("keyless model discovery failed: %v", err)
+	}
+	if seenAuth != "" {
+		t.Fatalf("keyless model discovery must not send Authorization header, got %q", seenAuth)
+	}
+	names, err := modelNamesFromJSON(body, config.Models.ListPath, config.Models.IDPath)
+	if err != nil || len(names) != 1 || names[0] != "qwen3.5:9b" {
+		t.Fatalf("unexpected discovered models: names=%v err=%v", names, err)
 	}
 }
