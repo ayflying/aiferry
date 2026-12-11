@@ -177,11 +177,15 @@ func (s *sRelay) attemptChannel(ctx context.Context, writer http.ResponseWriter,
 					attempted.handled = true
 					break
 				}
-				if channelDeadFailure(attempted.result, settings) {
-					// 禁用类失败（自动禁用状态码/失败关键词）：渠道内重试只会重演，
-					// 不再消耗本渠道剩余的备用地址与密钥，交还外层切换下一候选渠道；
-					// handled 保持 false，最终结果由候选耗尽路径透传给客户端。
-					attempted.channelDead = true
+				if scope := classifyDisableFailure(attempted.result, settings); scope != failureScopeRetryable {
+					// 账号/密钥级禁用失败（401/402/403/429 或余额/配额/令牌类关键词）：
+					// 同一把密钥试备用地址无意义，立刻退出本密钥的备用地址循环，交由外层
+					// 拉黑本密钥并继续尝试同渠道其余健康密钥；
+					// 渠道/接口级禁用失败（如 404 或协议类关键词）：换本渠道其余密钥也会
+					// 重演，标记 channelDead 直接切往下一候选渠道。
+					if scope == failureScopeChannel {
+						attempted.channelDead = true
+					}
 					break
 				}
 			}
@@ -246,35 +250,99 @@ func attemptCompleted(result attemptResult, attemptErr error, stream bool) bool 
 	return true
 }
 
-// channelDeadFailure 判定一次失败是否意味着「当前渠道已不可用，应整渠道跳过」：
-// 状态码命中自动禁用状态码（DisableStatusCodes，与 maybeAutoDisable 的禁用门禁同一套
-// MatchesStatusCodeRules 匹配），或错误文案命中失败关键词（FailureKeywords，欠费/配额/
-// 鉴权类账号级故障）。这两类失败即使换本渠道的其余密钥或备用地址也大概率重演，因此
-// 渠道内不再重试；禁用动作仍由 maybeAutoDisable 负责。
-//
-// 未命中上述规则的失败一律留在重试链里（备用地址→换密钥→换候选渠道）：上游会把渠道侧
-// 故障包装成普通 400（如聚合层的 "Upstream request failed"），4xx 不再被当成对客户端
-// 请求的最终判决；全部候选耗尽后由 Handle 把最后一次上游 4xx 原样透传。reasoning_content
-// 会话校验拒绝、协议不支持回退等情形也随之并入普通重试——需要跳渠道时，管理员可把相应
-// 关键词加入 FailureKeywords。
-func channelDeadFailure(result attemptResult, settings adminapi.SystemResilienceSettingsInput) bool {
+type failureScope uint8
+
+const (
+	// failureScopeRetryable 表示普通失败：留在完整重试链（备用地址 → 换密钥 → 换候选渠道）。
+	failureScopeRetryable failureScope = iota
+	// failureScopeCredential 表示单把密钥/单账号失效（如 401 过期、402 欠费、403 封禁、
+	// 429 账号配额或余额/令牌关键词）：跳过当前密钥剩余备用地址，拉黑该密钥后继续尝试
+	// 同渠道其余健康密钥；若本渠道无更多密钥再切往下一候选渠道。
+	failureScopeCredential
+	// failureScopeChannel 表示整条渠道/接口失效（如 404 或非账号类失败关键词）：
+	// 换同渠道其余密钥大概率重演，直接跳过本渠道切往下一候选渠道。
+	failureScopeChannel
+)
+
+// credentialScopedFailureKeywords 识别命中 FailureKeywords 后属于「单个上游账号/密钥」而非
+// 「整条渠道」的特征词（全小写）。多密钥渠道里一把密钥就是一个独立账号（如 WorkBuddy 多账号），
+// 单把账号过期、欠费或用完配额不应连坐跳过同渠道里其余满血密钥。
+var credentialScopedFailureKeywords = []string{
+	"credit balance",
+	"insufficient account balance",
+	"insufficient balance",
+	"insufficient_quota",
+	"exceeded your current quota",
+	"daily usage limit",
+	"rate limit",
+	"security token",
+	"invalid api key",
+	"incorrect api key",
+	"account is not authorized",
+	"organization has been disabled",
+	"余额",
+	"欠费",
+	"额度",
+	"配额",
+	"套餐",
+}
+
+// classifyDisableFailure 按管理员配置的禁用规则判定一次失败的影响范围：
+//   - 未命中 DisableStatusCodes 且未命中 FailureKeywords → failureScopeRetryable；
+//   - 命中禁用规则且属于单账号/单密钥级（401/402/403/429 或余额/配额/令牌类关键词）
+//     → failureScopeCredential（只停止当前密钥的备用地址，继续换本渠道其余密钥）；
+//   - 命中禁用规则且属于渠道/接口级（如 404、5xx 或管理员自定义协议/会话关键词）
+//     → failureScopeChannel（整渠道跳过）。
+func classifyDisableFailure(result attemptResult, settings adminapi.SystemResilienceSettingsInput) failureScope {
 	if result.wroteBytes {
 		// 已经向客户端写出内容的结果由 attemptCompleted 就地收尾，不参与重试分类。
-		return false
+		return failureScopeRetryable
 	}
-	if result.status >= http.StatusBadRequest && system.MatchesStatusCodeRules(settings.DisableStatusCodes, result.status) {
-		return true
+	statusMatched := result.status >= http.StatusBadRequest && system.MatchesStatusCodeRules(settings.DisableStatusCodes, result.status)
+	keywordMatched := matchesFailureKeyword(result.errorMessage, settings.FailureKeywords)
+	if !statusMatched && !keywordMatched {
+		return failureScopeRetryable
 	}
-	message := strings.ToLower(result.errorMessage)
+	if isCredentialScopedDisable(result.status, result.errorMessage) {
+		return failureScopeCredential
+	}
+	return failureScopeChannel
+}
+
+func matchesFailureKeyword(errorMessage string, keywords []string) bool {
+	message := strings.ToLower(errorMessage)
 	if message == "" {
 		return false
 	}
-	for _, keyword := range settings.FailureKeywords {
-		if strings.Contains(message, strings.ToLower(keyword)) {
+	for _, keyword := range keywords {
+		trimmed := strings.ToLower(strings.TrimSpace(keyword))
+		if trimmed != "" && strings.Contains(message, trimmed) {
 			return true
 		}
 	}
 	return false
+}
+
+func isCredentialScopedDisable(status int, errorMessage string) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusTooManyRequests:
+		return true
+	}
+	message := strings.ToLower(errorMessage)
+	if message == "" {
+		return false
+	}
+	for _, marker := range credentialScopedFailureKeywords {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// channelDeadFailure 判定一次失败是否意味着「当前渠道已不可用，应整渠道跳过」。
+func channelDeadFailure(result attemptResult, settings adminapi.SystemResilienceSettingsInput) bool {
+	return classifyDisableFailure(result, settings) == failureScopeChannel
 }
 
 // credentialSkipReasonFromError 从选凭证失败的错误里取出可直接展示的原因。渠道层能区分

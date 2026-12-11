@@ -53,47 +53,64 @@ func TestSummarizeCandidateSkips(t *testing.T) {
 	}
 }
 
-// 渠道失效判定只认两条规则：状态码命中自动禁用状态码（DisableStatusCodes），或错误
-// 文案命中失败关键词（FailureKeywords）。其余失败（普通 400、403、404、402、5xx）一律
-// 留在重试链里换候选自愈：上游会把渠道侧故障包装成普通 400（如聚合层的 "Upstream
-// request failed"），4xx 不能再当成对客户端请求的最终判决。
+// 禁用类失败按影响范围分流：
+//   - 账号/密钥级（401/402/403/429 命中 DisableStatusCodes，或余额/配额/令牌类 FailureKeywords）
+//     返回 failureScopeCredential：跳过本密钥的备用地址，拉黑该密钥后继续换同渠道其余健康密钥；
+//   - 渠道/接口级（404、5xx 命中 DisableStatusCodes，或非账号类 FailureKeywords）
+//     返回 failureScopeChannel：直接整渠道跳过；
+//   - 其余失败（普通 400、未列入禁用清单的状态码、已写出响应）返回 failureScopeRetryable。
 func TestChannelDeadFailureClassification(t *testing.T) {
 	settings := system.DefaultResilienceSettings()
-	// DisableStatusCodes 默认 401,429：命中即整渠道跳过，不再消耗本渠道的备用地址与密钥。
+	// DisableStatusCodes 默认 401,429：属于单把密钥/单账号失效，应留在同渠道换下一把健康密钥，
+	// 而非把多账号渠道（如 WorkBuddy）整条判死跳过。
 	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests} {
-		if !channelDeadFailure(attemptResult{status: status}, settings) {
-			t.Fatalf("status %d listed in DisableStatusCodes must mark the channel dead", status)
+		if got := classifyDisableFailure(attemptResult{status: status}, settings); got != failureScopeCredential {
+			t.Fatalf("status %d listed in DisableStatusCodes = %v, want failureScopeCredential", status, got)
+		}
+		if channelDeadFailure(attemptResult{status: status}, settings) {
+			t.Fatalf("status %d must not mark the whole multi-credential channel dead", status)
 		}
 	}
 	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusPaymentRequired, http.StatusInternalServerError} {
-		if channelDeadFailure(attemptResult{status: status}, settings) {
-			t.Fatalf("status %d must stay retryable under default settings", status)
+		if got := classifyDisableFailure(attemptResult{status: status}, settings); got != failureScopeRetryable {
+			t.Fatalf("status %d = %v, want failureScopeRetryable under default settings", status, got)
 		}
 	}
 	// 上游文件服务 404 被包成 HTTP 400 的情形（Responses 文件下载）：同样留在重试链里。
 	fileDownload404 := attemptResult{status: http.StatusBadRequest, body: []byte(`{"error":{"code":"invalid_value","message":"Error while downloading file. Upstream status code: 404.","param":"url"}}`)}
-	if channelDeadFailure(fileDownload404, settings) {
-		t.Fatal("a file-download 404 wrapped in HTTP 400 must stay retryable")
+	if got := classifyDisableFailure(fileDownload404, settings); got != failureScopeRetryable {
+		t.Fatalf("file-download 404 wrapped in HTTP 400 = %v, want failureScopeRetryable", got)
 	}
-	// 失败关键词命中：即使状态码不在禁用清单里也整渠道跳过（大小写不敏感）。
-	if !channelDeadFailure(attemptResult{
+	// 账号/余额类失败关键词命中（大小写不敏感）：判定为当前密钥失效，换同渠道其余密钥重试。
+	if got := classifyDisableFailure(attemptResult{
 		status:       http.StatusBadRequest,
 		errorMessage: "ERROR: YOUR CREDIT BALANCE IS TOO LOW",
-	}, settings) {
-		t.Fatal("a FailureKeywords hit must mark the channel dead regardless of status")
+	}, settings); got != failureScopeCredential {
+		t.Fatalf("credit balance keyword hit = %v, want failureScopeCredential", got)
 	}
-	// 管理端把 403 加进 DisableStatusCodes 后同样生效。
-	custom := settings
-	custom.DisableStatusCodes = "403"
-	if !channelDeadFailure(attemptResult{status: http.StatusForbidden}, custom) {
-		t.Fatal("403 must mark the channel dead when listed in DisableStatusCodes")
+	// 生产配置 401,402,403,404：401/402/403 为单密钥失效，404 为接口/模型缺失应整渠道跳过。
+	prodLike := settings
+	prodLike.DisableStatusCodes = "401,402,403,404"
+	for _, status := range []int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden} {
+		if got := classifyDisableFailure(attemptResult{status: status}, prodLike); got != failureScopeCredential {
+			t.Fatalf("status %d under prod DisableStatusCodes = %v, want failureScopeCredential", status, got)
+		}
+	}
+	if got := classifyDisableFailure(attemptResult{status: http.StatusNotFound}, prodLike); got != failureScopeChannel {
+		t.Fatalf("404 under prod DisableStatusCodes = %v, want failureScopeChannel", got)
+	}
+	// 502 列入 DisableStatusCodes 时属于渠道级故障，仍整渠道跳过。
+	custom502 := settings
+	custom502.DisableStatusCodes = "502"
+	if got := classifyDisableFailure(attemptResult{status: http.StatusBadGateway}, custom502); got != failureScopeChannel {
+		t.Fatalf("502 listed in DisableStatusCodes = %v, want failureScopeChannel", got)
 	}
 	// 已写出内容的结果由 attemptCompleted 就地收尾，不参与分类；空错误文案不参与关键词匹配。
-	if channelDeadFailure(attemptResult{status: http.StatusUnauthorized, wroteBytes: true}, settings) {
-		t.Fatal("written results must not be classified")
+	if got := classifyDisableFailure(attemptResult{status: http.StatusUnauthorized, wroteBytes: true}, settings); got != failureScopeRetryable {
+		t.Fatalf("written results must not be classified, got %v", got)
 	}
-	if channelDeadFailure(attemptResult{status: http.StatusBadRequest}, settings) {
-		t.Fatal("a 400 without keywords must stay retryable")
+	if got := classifyDisableFailure(attemptResult{status: http.StatusBadRequest}, settings); got != failureScopeRetryable {
+		t.Fatalf("a 400 without keywords must stay retryable, got %v", got)
 	}
 }
 
@@ -151,14 +168,14 @@ func TestSameCandidateRetryDelayOnlyForLastCandidate(t *testing.T) {
 	ctxErr := error(nil)
 	riskControl := attemptResult{status: http.StatusBadRequest, errorMessage: `error: code=11128 msg="request illegal" requestId="d0013ff2" displayMsg={"zh":"请求被拦截，请重新发送"}`}
 	cases := []struct {
-		name       string
-		options    attemptOptions
-		retries    int
-		result     attemptResult
-		credID     uint64
-		ctxErr     error
-		wantDelay  time.Duration
-		wantRetry  bool
+		name      string
+		options   attemptOptions
+		retries   int
+		result    attemptResult
+		credID    uint64
+		ctxErr    error
+		wantDelay time.Duration
+		wantRetry bool
 	}{
 		{"最后一个候选遇上 429", attemptOptions{throttleRetry: true}, 0, attemptResult{status: http.StatusTooManyRequests}, 22, ctxErr, candidateThrottleRetryDelay, true},
 		{"还有候选可切换时不退避", attemptOptions{throttleRetry: false}, 0, attemptResult{status: http.StatusTooManyRequests}, 22, ctxErr, 0, false},
