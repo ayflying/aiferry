@@ -249,6 +249,10 @@ export interface ChannelLoginInput {
 export interface ChannelCredential {
   id: number
   canRelogin?: boolean
+  authExpired?: boolean
+  authExpiredReason?: string
+  authExpiredAt?: string
+  tokenExpiresAt?: string
   /** 固定序号：按创建顺序编号（含已删密钥占位），与用量明细「渠道 #N」一致；删除不重排。 */
   index: number
   keyPrefix: string

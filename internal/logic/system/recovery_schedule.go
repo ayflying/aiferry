@@ -12,9 +12,18 @@ import (
 )
 
 const (
-	autoDisableFailureTTL = 10 * time.Minute
-	recoveryLockTTL       = 3 * time.Minute
+	autoDisableFailureTTL    = 10 * time.Minute
+	recoveryLockTTL          = 3 * time.Minute
+	credentialAuthExpiredTTL = 7 * 24 * time.Hour
 )
+
+// CredentialAuthExpiredState 记录某把上游密钥在运行时触发认证失效（如 401）的最近现场，
+// 供上游密钥列表在尚未触发自动禁用前就醒目标识「已过期」，并在重新登录或成功调用后清除。
+type CredentialAuthExpiredState struct {
+	StatusCode int       `json:"statusCode,omitempty"`
+	Reason     string    `json:"reason"`
+	DetectedAt time.Time `json:"detectedAt"`
+}
 
 var recoveryRetryIntervals = []time.Duration{
 	30 * time.Second,
@@ -43,6 +52,43 @@ func CredentialFailureKey(credentialID uint64) string {
 
 func CredentialCooldownKey(credentialID uint64) string {
 	return fmt.Sprintf("aiferry:credential:%d:cooldown", credentialID)
+}
+
+func CredentialAuthExpiredKey(credentialID uint64) string {
+	return fmt.Sprintf("aiferry:credential:%d:auth-expired", credentialID)
+}
+
+// RecordCredentialAuthExpired 记录单把密钥的认证失效状态到 Redis；Redis 不可用时静默跳过，
+// 不影响正常转发或扣分主流程。
+func (s *sSystem) RecordCredentialAuthExpired(ctx context.Context, credentialID uint64, statusCode int, reason string) {
+	if credentialID == 0 || s == nil || s.app == nil || s.app.Redis == nil {
+		return
+	}
+	payload, err := json.Marshal(CredentialAuthExpiredState{
+		StatusCode: statusCode,
+		Reason:     reason,
+		DetectedAt: time.Now(),
+	})
+	if err != nil {
+		return
+	}
+	_ = s.app.Redis.Set(ctx, CredentialAuthExpiredKey(credentialID), payload, credentialAuthExpiredTTL).Err()
+}
+
+// GetCredentialAuthExpired 读取单把密钥最近的运行时认证失效状态。
+func (s *sSystem) GetCredentialAuthExpired(ctx context.Context, credentialID uint64) (CredentialAuthExpiredState, bool) {
+	if credentialID == 0 || s == nil || s.app == nil || s.app.Redis == nil {
+		return CredentialAuthExpiredState{}, false
+	}
+	raw, err := s.app.Redis.Get(ctx, CredentialAuthExpiredKey(credentialID)).Bytes()
+	if err != nil || len(raw) == 0 {
+		return CredentialAuthExpiredState{}, false
+	}
+	var state CredentialAuthExpiredState
+	if json.Unmarshal(raw, &state) != nil {
+		return CredentialAuthExpiredState{}, false
+	}
+	return state, true
 }
 
 func RecoveryRetryInterval(completedAttempts int) time.Duration {
@@ -98,7 +144,7 @@ func (s *sSystem) ClearAutoDisableFailures(ctx context.Context, credentialID uin
 	if credentialID == 0 {
 		return
 	}
-	_ = s.app.Redis.Del(ctx, CredentialFailureKey(credentialID), CredentialCooldownKey(credentialID)).Err()
+	_ = s.app.Redis.Del(ctx, CredentialFailureKey(credentialID), CredentialCooldownKey(credentialID), CredentialAuthExpiredKey(credentialID)).Err()
 }
 
 func (s *sSystem) ClearChannelAutoDisableFailures(ctx context.Context, channelID uint64) {

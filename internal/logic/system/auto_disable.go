@@ -129,6 +129,19 @@ func (s *sSystem) DisableIfNeededWithSettings(ctx context.Context, settings admi
 		}
 		return false, nil
 	}
+	if !input.Committed && input.ChannelCredentialID > 0 && IsAuthExpiredFailure(input.Status, input.Message) {
+		// 首次命中 401 或明确令牌过期/无效即记录凭据认证失效态，让管理员在密钥列表
+		// 一眼看到该账号已过期；若同时命中自动禁用规则（如 DisableStatusCodes 含 401），
+		// 则按连续失败阈值推进凭据级自动禁用，避免过期账号反复被抽中；未达阈值时仍走
+		// 下方的单模型健康分扣分与冷却。
+		s.RecordCredentialAuthExpired(ctx, input.ChannelCredentialID, input.Status, autoDisableReason(input))
+		if IsAutoDisableMatch(settings, input) {
+			disabled, disableErr := s.disableCredential(ctx, channel, settings, input)
+			if disableErr != nil || disabled {
+				return disabled, disableErr
+			}
+		}
+	}
 	if input.ChannelModelID > 0 {
 		return s.ApplyModelHealthScore(ctx, settings, ModelDisableInput{
 			ChannelID:           input.ChannelID,
@@ -339,6 +352,7 @@ func (s *sSystem) clearCredentialTransient(ctx context.Context, credentialID uin
 	_ = s.app.Redis.Del(ctx,
 		CredentialFailureKey(credentialID),
 		CredentialCooldownKey(credentialID),
+		CredentialAuthExpiredKey(credentialID),
 		consts.ChannelListCacheKey,
 	).Err()
 	_ = s.app.Redis.Incr(ctx, "aiferry:routes:version").Err()

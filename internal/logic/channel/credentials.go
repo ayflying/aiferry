@@ -32,6 +32,10 @@ type CredentialView struct {
 	Index                  uint       `json:"index"`
 	KeyPrefix              string     `json:"keyPrefix"`
 	CanRelogin             bool       `json:"canRelogin"`
+	AuthExpired            bool       `json:"authExpired,omitempty"`
+	AuthExpiredReason      string     `json:"authExpiredReason,omitempty"`
+	AuthExpiredAt          *time.Time `json:"authExpiredAt,omitempty"`
+	TokenExpiresAt         *time.Time `json:"tokenExpiresAt,omitempty"`
 	Remark                 string     `json:"remark"`
 	HasManagementKey       bool       `json:"hasManagementKey"`
 	Status                 int        `json:"status"`
@@ -160,6 +164,7 @@ func (s *sChannel) ListCredentials(ctx context.Context, channelID uint64) ([]Cre
 		}
 		view := credentialView(row, channelTypeConfig.Costs)
 		s.populateCredentialLoginView(&view, channelTypeConfig.Login.Adapter, row)
+		s.populateCredentialExpiryView(ctx, &view, channelTypeConfig.Login.Adapter, row)
 		view.Index = indexes[row.Id]
 		views = append(views, view)
 	}
@@ -521,7 +526,14 @@ func (s *sChannel) CredentialForTest(ctx context.Context, channelID, credentialI
 }
 
 func (s *sChannel) clearCredentialTransient(ctx context.Context, credentialID uint64) {
-	_ = s.app.Redis.Del(ctx, system.CredentialFailureKey(credentialID), system.CredentialCooldownKey(credentialID)).Err()
+	if s.app != nil && s.app.Redis != nil {
+		_ = s.app.Redis.Del(
+			ctx,
+			system.CredentialFailureKey(credentialID),
+			system.CredentialCooldownKey(credentialID),
+			system.CredentialAuthExpiredKey(credentialID),
+		).Err()
+	}
 	s.invalidateCredentialCache(ctx)
 }
 

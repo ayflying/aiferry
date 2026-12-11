@@ -183,6 +183,9 @@ func (s *sChannel) saveCodexCredential(ctx context.Context, channelID, targetID 
 	if err != nil {
 		return 0, err
 	}
+	if targetID != 0 {
+		s.clearCredentialTransient(ctx, id)
+	}
 	s.invalidateLoginCredentials(ctx)
 	return id, nil
 }

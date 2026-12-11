@@ -141,6 +141,7 @@ func (s *sChannel) replaceExternalLoginCredential(ctx context.Context, channel e
 	// 状态下解除禁用。两者都不需要时直接返回，避免 MySQL「值未变化」返回
 	// RowsAffected=0 被误判成并发冲突。
 	if data.KeyHash == row.KeyHash && !restored {
+		s.clearCredentialTransient(ctx, row.Id)
 		return row.Id, nil
 	}
 	cipher, err := s.app.Secrets.Encrypt(token)
@@ -167,11 +168,11 @@ func (s *sChannel) replaceExternalLoginCredential(ctx context.Context, channel e
 	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
 		return 0, gerror.New("登录凭据已变更，请重新发起授权")
 	}
-	if restored {
-		s.clearCredentialTransient(ctx, row.Id)
-		if s.resilience != nil {
-			s.resilience.ResetCredentialRecoverySchedule(ctx, row.Id)
-		}
+	// 重新登录拿到新令牌后，无论原凭据是否已触发自动禁用，都要清空运行时过期/冷却态，
+	// 避免列表里残留旧的「已过期」标识。
+	s.clearCredentialTransient(ctx, row.Id)
+	if restored && s.resilience != nil {
+		s.resilience.ResetCredentialRecoverySchedule(ctx, row.Id)
 	}
 	s.invalidateLoginCredentials(ctx)
 	g.Log().Infof(ctx, "external relogin refreshed credential: channel=%d credential=%d restored=%t", channel.Id, row.Id, restored)

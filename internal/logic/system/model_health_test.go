@@ -119,3 +119,27 @@ func TestModelHealthFailurePenalty(t *testing.T) {
 			ModelHealthCommittedFailurePenalty, ModelHealthFailurePenalty)
 	}
 }
+
+func TestIsAuthExpiredFailure(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  int
+		message string
+		want    bool
+	}{
+		{"HTTP 401", 401, "401 Unauthorized", true},
+		{"HTTP 401 无文案", 401, "", true},
+		{"400 令牌过期文案", 400, "token has expired", true},
+		{"403 中文令牌无效", 403, "上游返回：令牌已过期，请重新登录", true},
+		{"402 余额不足不算过期", 402, "余额不足", false},
+		{"429 限流不算过期", 429, "Rate limit exceeded", false},
+		{"11128 风控不算过期", 400, `code=11128 msg="request illegal"`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsAuthExpiredFailure(tc.status, tc.message); got != tc.want {
+				t.Fatalf("IsAuthExpiredFailure(%d, %q) = %v, want %v", tc.status, tc.message, got, tc.want)
+			}
+		})
+	}
+}

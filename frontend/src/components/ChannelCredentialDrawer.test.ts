@@ -211,4 +211,50 @@ describe('添加上游密钥', () => {
     expect(api.post).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
+
+  it('账号已过期时在状态列醒目标识并高亮重新登录按钮', async () => {
+    const expiredRow = {
+      id: 60,
+      index: 3,
+      keyPrefix: 'eyJhbGci...',
+      canRelogin: true,
+      authExpired: true,
+      authExpiredReason: '401 Unauthorized',
+      authExpiredAt: '2026-12-11T15:16:10+08:00',
+      status: 1,
+      autoDisabled: false,
+      autoDisabledReason: '',
+      remark: 'ay小号',
+      lastCostCurrency: '',
+      createdAt: '2026-12-01T00:00:00+08:00',
+    }
+    const disabledExpiredRow = {
+      ...expiredRow,
+      id: 62,
+      index: 4,
+      status: 0,
+      autoDisabled: true,
+      autoDisabledAt: '2026-12-11T15:20:15+08:00',
+      autoDisabledReason: '401 Unauthorized',
+    }
+    const Tooltip = defineComponent({ props: ['content'], setup: (props, { slots }) => () => h('div', { 'data-tooltip': props.content }, slots.default?.()) })
+    const mountRow = (row: typeof expiredRow) => {
+      const rowSlots = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.({ row })) })
+      return shallowMount(ChannelCredentialDrawer, {
+        props: { modelValue: true, channel: { ...channel, type: 'workbuddy' }, loginSupported: true },
+        global: { stubs: { ChannelLoginDialog: false, ElDrawer: Slot, ElDialog: Dialog, ElButton: Button, ElTable: Slot, ElTableColumn: rowSlots, ElTooltip: Tooltip } },
+      })
+    }
+    const w1 = mountRow(expiredRow)
+    expect(w1.find('.status-dot.failed').text()).toBe('已过期')
+    expect(w1.find('button[aria-label="重新登录账号 #3"]').classes()).toContain('expired-relogin')
+    expect(w1.html()).toContain('401 Unauthorized')
+    expect(w1.html()).toContain('请点击右侧「重新登录」按钮刷新凭据')
+    w1.unmount()
+
+    const w2 = mountRow(disabledExpiredRow)
+    expect(w2.find('.status-dot.failed').text()).toBe('已过期 · 已停用')
+    expect(w2.find('button[aria-label="重新登录账号 #4"]').classes()).toContain('expired-relogin')
+    w2.unmount()
+  })
 })
