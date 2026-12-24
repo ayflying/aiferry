@@ -25,7 +25,7 @@
    - 对跨轮次或同组内重复的 `tool_call_id` 同步重命名（`__wb<N>`），同步改写 `tool_calls[k].id` 与对应 `tool.tool_call_id`；
    - 清理无对应结果的孤立 `tool_calls`（保留仍有正文/思考的 `assistant`，移除空壳）及游离/重复的 `role: "tool"` 消息。
    - 若上游仍返回 `code=11148`，判定为请求体级确定性 400：补录 `.upstream` 出站报文用于排查，不扣账号健康分、不轮换同渠道备用地址与其余密钥（若有非 WorkBuddy 候选渠道则交由外层切换，否则直接透传 400 原文）。
-2. **请求头规范化**：对空 `User-Agent` 或通用 HTTP/SDK 库标识使用真实 `aiferry/<运行版本>`，具名客户端标识保留，不伪造官方客户端身份或设备风控头。
+2. **请求头与稳定会话亲和（`workbuddy_identity.go`）**：补齐官方 CLI 身份头（`User-Agent`、`Origin`/`Referer`、`X-Product` 与会话三连）并清除客户端自报的第三方头（含 `X-Session-Affinity`）；转发链路在识别到同一对话（客户端会话头、`metadata.user_id` 或首条用户消息指纹）时，由 `(用户, 渠道, 密钥, 模型, 会话键)` 确定性派生 32 位 UUIDv7 形状的稳定 `X-Conversation-ID`（`X-Conversation-Request-ID` / `X-Conversation-Message-ID` 仍每请求现生成），避免 `hy4.1-flash` 等混元模型因每轮更换 `X-Conversation-ID` 导致前缀缓存命中率归零（参考 `dsh-connect-workbuddy` #275 实证）；同步在 `usage` 解析与 Responses 协议转换中兼容 `prompt_cache_hit_tokens` 兜底，防止恒 0 的 `cached_tokens` 截胡真实命中数。
 3. **指纹改词（`workbuddy_fingerprint.go`）**：在请求组装阶段执行 `RewriteWorkBuddyFingerprintPhrases`，将 `system`/`developer`/`assistant` 文本（含省略 `type` 的文本 part）中的已登记渠道指纹短语（去除改写目标里的 `DeepSeek Harness` 品牌词，补齐 Web GUI 第二句与 runtime context checkout 句）及第三方 CLI 身份行正则改写为等价表述，不修改 `user`/`tool` 消息、工具定义与图片 part。
 4. **消息结构与零宽扰动（`workbuddy_body.go`）**：
    - 将 `developer` 角色规范化为 `system`，缺失首条 `system` 时补默认开场；

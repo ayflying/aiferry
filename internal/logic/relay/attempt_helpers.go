@@ -30,13 +30,20 @@ func recordFirstStreamOutput(result *attemptResult, requestStartedAt time.Time) 
 // applyOpencodeGoHeaders 把转发候选转换为上游客户端身份，交给渠道层补齐
 // 上游要求的客户端标识头（OpenCode Go 的 x-opencode-session 等）。
 func applyOpencodeGoHeaders(target, incoming http.Header, candidate Candidate, userID uint64) {
+	applyUpstreamClientHeaders(target, incoming, candidate, userID, "")
+}
+
+// applyUpstreamClientHeaders 在转发请求上补齐渠道要求的客户端身份头与稳定会话键
+// （OpenCode Go 的 x-opencode-session、WorkBuddy 的稳定 X-Conversation-ID 等）。
+func applyUpstreamClientHeaders(target, incoming http.Header, candidate Candidate, userID uint64, conversationKey string) {
 	channel.ApplyUpstreamClientHeaders(target, incoming, channel.UpstreamClientIdentity{
-		ChannelType:  candidate.ChannelType,
-		ChannelID:    candidate.ChannelID,
-		CredentialID: candidate.ChannelCredentialID,
-		ModelName:    candidate.PublicName,
-		UserID:       userID,
-		BaseURL:      candidate.BaseURL,
+		ChannelType:     candidate.ChannelType,
+		ChannelID:       candidate.ChannelID,
+		CredentialID:    candidate.ChannelCredentialID,
+		ModelName:       candidate.PublicName,
+		UserID:          userID,
+		BaseURL:         candidate.BaseURL,
+		ConversationKey: conversationKey,
 	})
 }
 

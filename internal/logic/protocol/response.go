@@ -204,10 +204,43 @@ func chatUsageToResponse(usage map[string]any) map[string]any {
 	if value, exists := usage["completion_tokens"]; exists {
 		target["output_tokens"] = value
 	}
+	var inputDetails map[string]any
 	if details, ok := objectValue(usage["prompt_tokens_details"]); ok {
-		target["input_tokens_details"] = details
+		inputDetails = make(map[string]any, len(details))
+		for k, v := range details {
+			inputDetails[k] = v
+		}
+	}
+	// 部分 Chat 上游（如混元 / DeepSeek / WorkBuddy）在顶层给出 prompt_cache_hit_tokens，
+	// 而 prompt_tokens_details 缺失或 cached_tokens 为 0；转 Responses 时补齐到
+	// input_tokens_details.cached_tokens，避免 Responses 客户端看到 0 缓存命中。
+	if hit, ok := positiveJSONNumber(usage["prompt_cache_hit_tokens"]); ok {
+		if _, hasPositive := positiveJSONNumber(inputDetails["cached_tokens"]); !hasPositive {
+			if inputDetails == nil {
+				inputDetails = make(map[string]any, 1)
+			}
+			inputDetails["cached_tokens"] = hit
+		}
+	}
+	if len(inputDetails) > 0 {
+		target["input_tokens_details"] = inputDetails
 	}
 	return target
+}
+
+func positiveJSONNumber(value any) (any, bool) {
+	switch number := value.(type) {
+	case float64:
+		return value, number > 0
+	case int:
+		return value, number > 0
+	case int64:
+		return value, number > 0
+	case uint64:
+		return value, number > 0
+	default:
+		return nil, false
+	}
 }
 
 func protocolCreated(payload map[string]any, field string) int64 {

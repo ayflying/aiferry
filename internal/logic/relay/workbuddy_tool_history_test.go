@@ -125,3 +125,42 @@ func TestWorkBuddy11148MarkedForUpstreamDumpAndNoRetry(t *testing.T) {
 		t.Fatalf("client visible error must preserve 11148 context: %s", clientVisibleErrorBody(result))
 	}
 }
+
+// 同一对话连续两轮发往 WorkBuddy（如 hy4.1-flash）时，X-Conversation-ID 必须保持一致以复用上游前缀缓存，
+// 同时 X-Conversation-Request-ID 与 X-Conversation-Message-ID 保持每请求唯一。
+func TestWorkBuddyAttemptKeepsStableConversationIDAcrossTurns(t *testing.T) {
+	var seenConvIDs, seenReqIDs []string
+	relay, candidate := transientHTTPFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenConvIDs = append(seenConvIDs, r.Header.Get("X-Conversation-ID"))
+		seenReqIDs = append(seenReqIDs, r.Header.Get("X-Conversation-Request-ID"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"好的"},"finish_reason":"stop"}],"usage":{"prompt_tokens":8008,"completion_tokens":16,"total_tokens":8024,"prompt_tokens_details":{"cached_tokens":0},"prompt_cache_hit_tokens":7936}}`))
+	}))
+	candidate.ChannelType = "workbuddy"
+	candidate.PublicName = "hy4.1-flash"
+	candidate.UpstreamName = "hy4.1-flash"
+
+	settings := transientHTTPSettings()
+	settings.NonStreamTimeoutSeconds = 5
+
+	turn1 := []byte(`{"model":"hy4.1-flash","messages":[{"role":"system","content":"规则"},{"role":"user","content":"分析代码"}]}`)
+	turn2 := []byte(`{"model":"hy4.1-flash","messages":[{"role":"system","content":"规则"},{"role":"user","content":"分析代码"},{"role":"assistant","content":"好的"},{"role":"user","content":"继续"}]}`)
+
+	r1, _, err := relay.attempt(context.Background(), httptest.NewRecorder(), http.Header{}, protocol.ChatCompletionsEndpoint, turn1, candidate, false, 11, 42, settings, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, _, err := relay.attempt(context.Background(), httptest.NewRecorder(), http.Header{}, protocol.ChatCompletionsEndpoint, turn2, candidate, false, 11, 42, settings, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seenConvIDs) != 2 || seenConvIDs[0] == "" || seenConvIDs[0] != seenConvIDs[1] {
+		t.Fatalf("X-Conversation-ID across turns = %v, want identical non-empty ID", seenConvIDs)
+	}
+	if seenReqIDs[0] == seenReqIDs[1] {
+		t.Fatalf("X-Conversation-Request-ID must refresh per turn: %v", seenReqIDs)
+	}
+	if r1.tokens.CachedInput == nil || *r1.tokens.CachedInput != 7936 || r2.tokens.CachedInput == nil || *r2.tokens.CachedInput != 7936 {
+		t.Fatalf("cached input should fall back from zero details to prompt_cache_hit_tokens: r1=%v r2=%v", r1.tokens.CachedInput, r2.tokens.CachedInput)
+	}
+}

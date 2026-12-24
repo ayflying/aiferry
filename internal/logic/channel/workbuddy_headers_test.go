@@ -84,3 +84,52 @@ func TestWorkBuddyOfficialHeadersKeepsProvidedUserId(t *testing.T) {
 		t.Fatal("已有的用户/企业头不得被改写")
 	}
 }
+
+func TestWorkBuddyStableConversationIDAcrossTurns(t *testing.T) {
+	identity := UpstreamClientIdentity{
+		ChannelType:     "workbuddy",
+		ChannelID:       35,
+		CredentialID:    7,
+		ModelName:       "hy4.1-flash",
+		UserID:          11,
+		ConversationKey: "conv_hash_turn_series",
+	}
+	first := http.Header{}
+	ApplyUpstreamClientHeaders(first, http.Header{"X-Session-Affinity": []string{"client-secret-session"}}, identity)
+	second := http.Header{}
+	ApplyUpstreamClientHeaders(second, http.Header{"X-Session-Affinity": []string{"client-secret-session"}}, identity)
+
+	conv1 := first.Get("X-Conversation-ID")
+	conv2 := second.Get("X-Conversation-ID")
+	if !workBuddyRequestIDPattern.MatchString(conv1) {
+		t.Fatalf("X-Conversation-ID = %q, 期望 32 位 UUIDv7 形状", conv1)
+	}
+	if conv1 != conv2 {
+		t.Fatalf("同一会话 X-Conversation-ID 必须稳定：%q vs %q", conv1, conv2)
+	}
+	if first.Get("X-Conversation-Request-ID") == second.Get("X-Conversation-Request-ID") {
+		t.Fatal("X-Conversation-Request-ID 仍需每请求新生成")
+	}
+	if first.Get("X-Conversation-Message-ID") == second.Get("X-Conversation-Message-ID") {
+		t.Fatal("X-Conversation-Message-ID 仍需每请求新生成")
+	}
+	if first.Get("X-Session-Affinity") != "" {
+		t.Fatalf("X-Session-Affinity 不得透传给 WorkBuddy：%q", first.Get("X-Session-Affinity"))
+	}
+
+	otherConv := identity
+	otherConv.ConversationKey = "conv_hash_another"
+	third := http.Header{}
+	ApplyUpstreamClientHeaders(third, nil, otherConv)
+	if third.Get("X-Conversation-ID") == conv1 {
+		t.Fatal("不同会话必须隔离 X-Conversation-ID")
+	}
+
+	otherModel := identity
+	otherModel.ModelName = "deepseek-v4.1-flash"
+	fourth := http.Header{}
+	ApplyUpstreamClientHeaders(fourth, nil, otherModel)
+	if fourth.Get("X-Conversation-ID") == conv1 {
+		t.Fatal("不同模型必须隔离 X-Conversation-ID")
+	}
+}

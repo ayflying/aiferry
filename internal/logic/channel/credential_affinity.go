@@ -52,6 +52,12 @@ func WithConversationAffinity(ctx context.Context, conversationKey string) conte
 	return context.WithValue(ctx, conversationAffinityContextKey{}, trimmed)
 }
 
+// ConversationAffinityFrom 读取 ctx 里的会话标识；没有时返回空串。
+// 转发层用它向 WorkBuddy 等依赖稳定会话头的渠道传递同一段对话的亲和键。
+func ConversationAffinityFrom(ctx context.Context) string {
+	return conversationAffinityFromContext(ctx)
+}
+
 // conversationAffinityFromContext 读取 ctx 里的会话标识；没有时返回空串。
 func conversationAffinityFromContext(ctx context.Context) string {
 	value, _ := ctx.Value(conversationAffinityContextKey{}).(string)

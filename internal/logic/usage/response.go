@@ -33,13 +33,16 @@ func ParseRerankUsage(body []byte) TokenUsage {
 
 func ParseJSONUsage(body []byte) TokenUsage {
 	input := optionalUint(body, "usage.input_tokens", "usage.prompt_tokens", "response.usage.input_tokens")
-	cached := optionalUint(body,
+	cached := optionalNonZeroOrFirstUint(body,
 		"usage.input_tokens_details.cached_tokens",
 		"usage.prompt_tokens_details.cached_tokens",
 		"response.usage.input_tokens_details.cached_tokens",
-		// 缓存命中数按顶层的 prompt_cache_hit_tokens 给出（部分上游的 usage 口径）。
+		// 缓存命中数按顶层的 prompt_cache_hit_tokens 给出（部分上游的 usage 口径；
+		// 混元等上游有时同时给一个恒 0 的 cached_tokens 与非零的 prompt_cache_hit_tokens）。
 		"usage.prompt_cache_hit_tokens",
 		"response.usage.prompt_cache_hit_tokens",
+		"usage.cached_tokens",
+		"response.usage.cached_tokens",
 	)
 	cacheWrite := optionalUint(body, "usage.cache_write_tokens", "usage.cache_creation_input_tokens", "usage.cache_creation_tokens", "usage.input_tokens_details.cache_write_tokens", "usage.prompt_tokens_details.cache_write_tokens", "usage.input_tokens_details.cache_creation_tokens", "usage.prompt_tokens_details.cache_creation_tokens")
 	// 缓存未命中数按顶层的 prompt_cache_miss_tokens 给出（同一口径）。
@@ -110,6 +113,27 @@ func optionalUint(body []byte, paths ...string) *uint64 {
 		}
 	}
 	return nil
+}
+
+// optionalNonZeroOrFirstUint 依次扫描候选数值路径，优先返回第一个非零值；
+// 仅当全部已存在路径均为 0 时才返回 0，避免上游同时回传恒 0 字段与真实命中数时漏计。
+func optionalNonZeroOrFirstUint(body []byte, paths ...string) *uint64 {
+	var firstZero *uint64
+	for _, path := range paths {
+		value := gjson.GetBytes(body, path)
+		if !value.Exists() || value.Type != gjson.Number {
+			continue
+		}
+		number := value.Uint()
+		if number > 0 {
+			return &number
+		}
+		if firstZero == nil {
+			zero := uint64(0)
+			firstZero = &zero
+		}
+	}
+	return firstZero
 }
 
 func hasTokenUsage(tokens TokenUsage) bool {

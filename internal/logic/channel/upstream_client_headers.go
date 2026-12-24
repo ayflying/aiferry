@@ -28,6 +28,7 @@ const gatewayUserAgentPrefix = "aiferry/"
 // 因此下游带了任一名称的会话头时优先原样透传。
 var clientSessionHeaders = []string{
 	"x-opencode-session",
+	"x-session-affinity",
 	"session_id",
 	"session-id",
 	"x-session-id",
@@ -53,12 +54,13 @@ var genericUserAgentMarkers = []string{
 // UpstreamClientIdentity 描述一次上游请求的客户端身份，用于派生稳定会话标识。
 // UserID 为 0 时（如管理端测试与巡检）只按渠道、密钥、模型派生。
 type UpstreamClientIdentity struct {
-	ChannelType  string
-	ChannelID    uint64
-	CredentialID uint64
-	ModelName    string
-	UserID       uint64
-	BaseURL      string
+	ChannelType     string
+	ChannelID       uint64
+	CredentialID    uint64
+	ModelName       string
+	UserID          uint64
+	BaseURL         string
+	ConversationKey string
 }
 
 // ApplyUpstreamClientHeaders 按渠道类型补齐上游要求的客户端标识头。

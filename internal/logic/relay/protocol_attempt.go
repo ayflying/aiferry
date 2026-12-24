@@ -240,8 +240,12 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 	if plan.IsAnthropicUpstream() {
 		req.Header.Set("anthropic-version", "2023-06-01")
 	}
-	// OpenCode Go 等上游要求稳定的会话标识头，缺失时直接 400。
-	applyOpencodeGoHeaders(req.Header, incomingHeaders, candidate, userID)
+	// OpenCode Go / WorkBuddy 等上游要求稳定的会话标识头（缺失会 400 或丢弃前缀缓存）。
+	conversationKey := channel.ConversationAffinityFrom(ctx)
+	if conversationKey == "" {
+		conversationKey = conversationKeyForRequest(incomingHeaders, originalBody, apiKeyID)
+	}
+	applyUpstreamClientHeaders(req.Header, incomingHeaders, candidate, userID, conversationKey)
 	// 代理按密钥固定序号模运算配对；代理层失败仅本密钥顺延下一个（不随机、
 	// 不影响其它密钥的映射），详见 relay.doViaProxy / channel.DoViaProxies。
 	requestStartedAt := time.Now()
