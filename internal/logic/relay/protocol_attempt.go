@@ -141,6 +141,12 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 		return attemptResult{}, false, err
 	}
 	if candidate.ChannelType == "workbuddy" && plan.UpstreamEndpoint() == protocol.ChatCompletionsEndpoint {
+		// WorkBuddy 网关对 messages 的工具配对执行严格校验（不匹配直接 400 / code=11148）：
+		// 出站前先完成背靠背 assistant 合并、夹杂消息重排、重复 tool_call_id 同步重命名与
+		// 孤立记录清理，避免旧会话或跨模型切换后的残缺历史毒化整条对话。
+		if sanitized, ok := channel.SanitizeWorkBuddyToolHistory(body); ok {
+			body = sanitized
+		}
 		// 2026-10-29 生产实证（afreq_aaf2a19a…，hy3 五次尝试全 400 "Illegal API
 		// invocation from an unapproved channel"）：上游渠道门在匹配前会归一化
 		// 零宽字符，零宽扰动对这道门无效；门匹配的是 system/assistant 文本里的
@@ -307,7 +313,8 @@ func (s *sRelay) attemptWithProtocol(ctx context.Context, writer http.ResponseWr
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 			result.errorMessage = upstreamError(responseBody, resp.Status)
 			result.outboundBody = outboundBody
-			result.outboundGateRejected = channel.IsWorkBuddyGateFailure(candidate.ChannelType, resp.StatusCode, responseBody)
+			result.outboundGateRejected = channel.IsWorkBuddyGateFailure(candidate.ChannelType, resp.StatusCode, responseBody) ||
+				channel.IsWorkBuddyToolHistoryFailure(candidate.ChannelType, resp.StatusCode, responseBody, result.errorMessage)
 		}
 		if readErr != nil {
 			return result, false, gerror.Wrap(readErr, "read upstream response")

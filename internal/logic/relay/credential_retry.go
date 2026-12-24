@@ -166,8 +166,13 @@ func (s *sRelay) attemptChannel(ctx context.Context, writer http.ResponseWriter,
 					result = failedAttemptResult(result, attemptErr.Error())
 					result.timedOut = isUpstreamTimeout(attemptErr)
 				}
+				// WorkBuddy 11148（工具历史配对不匹配）属于请求体级确定性 400，而非账号/密钥故障：
+				// 不记入账号健康分与自动禁用，避免把整池健康密钥误伤冷却；同时直接结束本渠道尝试，
+				// 跳过剩余备用地址与同渠道密钥，有其它非 WorkBuddy 候选渠道时交由外层切换兜底，
+				// 否则立即透传上游 400 原文给客户端。
+				toolHistoryRejected := channel.IsWorkBuddyToolHistoryFailure(current.ChannelType, result.status, result.body, result.errorMessage)
 				// 未写出响应的失败在每次真实尝试后记分；已写出的截流交由外层处理。
-				if !result.wroteBytes && !result.writerFailed && ctx.Err() == nil && (result.status != http.StatusOK || attemptErr != nil) {
+				if !toolHistoryRejected && !result.wroteBytes && !result.writerFailed && ctx.Err() == nil && (result.status != http.StatusOK || attemptErr != nil) {
 					s.maybeAutoDisable(ctx, settings, current, result)
 				}
 				steps := attemptFlowSteps(current.ChannelName, result)
@@ -175,6 +180,10 @@ func (s *sRelay) attemptChannel(ctx context.Context, writer http.ResponseWriter,
 				attempted = channelAttempt{candidate: current, result: result, attempts: attempted.attempts + len(steps), flow: flow}
 				if attemptCompleted(attempted.result, attemptErr, stream) {
 					attempted.handled = true
+					break
+				}
+				if toolHistoryRejected {
+					attempted.channelDead = true
 					break
 				}
 				if scope := classifyDisableFailure(attempted.result, settings); scope != failureScopeRetryable {
