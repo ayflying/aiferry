@@ -1,4 +1,4 @@
-# Responses ↔ Chat Completions 协议转换
+# 协议自动转换（Chat Completions / Responses / Anthropic Messages）
 
 ## 什么时候会转换
 
@@ -6,11 +6,19 @@
 
 | 客户端请求 | 上游端点 | 转换方向 |
 | --- | --- | --- |
-| `/v1/chat/completions` | `/responses` | `chat_to_responses`（GPT 系模型默认走这条，让 Chat 客户端用上模型的原生 Responses 实现） |
-| `/v1/responses` | `/chat/completions` | `responses_to_chat`（Responses 客户端访问只提供 Chat 能力的上游，如 `opencode_go` 这类聚合渠道） |
+| `/v1/chat/completions` | `/responses` | `chat_to_responses`（GPT 系模型或声明原生 Responses 的渠道默认走这条） |
+| `/v1/responses` | `/chat/completions` | `responses_to_chat`（Responses 客户端访问只提供 Chat 能力的上游，如 `opencode_go`、`commandcode` 等） |
+| `/v1/chat/completions` | `/v1/messages`（或渠道 `messagesPath`） | `chat_to_anthropic`（Chat 客户端访问 Anthropic Messages 上游或命中全局 `messagesModels` 名单的模型） |
+| `/v1/responses` | `/v1/messages`（或渠道 `messagesPath`） | `responses_to_anthropic`（Responses 客户端访问 Anthropic Messages 上游或命中全局 `messagesModels` 名单的模型） |
 
 只有在「首选方案失败且错误表明端点不被支持」时才会回退到直通（见 `protocol.ShouldFallback`）。
-失败日志里的「协议转换：」行会写明实际使用的转换方向。
+失败日志与用量明细里会记录实际使用的转换方向。
+
+### Anthropic Messages 目标路由与路径覆盖
+
+- **渠道类型声明**：渠道类型的 `protocol.messagesPath` 可声明自定义相对路径或完整 URL（例如聚合网关把 Messages 挂在独立前缀下），留空时缺省为 `/v1/messages`。
+- **全局模型名单**：在「系统设置 → 路由可靠性」中配置 `messagesModels`（支持 `claude-*` 这类前缀通配或精确模型名）；启用协议转换的渠道命中名单后会自动经 `chat_to_anthropic` / `responses_to_anthropic` 转发，无需逐个修改渠道类型。
+- 转换代码位于 `internal/logic/protocol/anthropic_request.go`、`anthropic_response.go` 与 `anthropic_stream.go`，完整覆盖文本、思考块（`thinking`）、工具调用与流式 SSE 事件映射。
 
 ## 开关：关闭协议转换
 

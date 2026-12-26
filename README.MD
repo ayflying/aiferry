@@ -1,46 +1,80 @@
-# AiFerry
+<div align="center">
 
-AiFerry（AI 摆渡）是基于 GoFrame v2 和 Vue 3 的 OpenAI 兼容中转管理工具。第一阶段提供渠道管理、模型发现与映射、模型测试、上游费用查询、访问密钥和用量统计。
+<img src="docs/assets/aiferry-logo.png" alt="AiFerry Logo" width="96" height="96" />
 
-## 支持范围
+# AiFerry（AI 摆渡）
 
-- OpenAI 兼容接口：`/v1/models`、`/v1/chat/completions`、`/v1/responses`、`/v1/embeddings`、`/v1/images/generations`
-- 普通响应与 SSE 流式响应
-- 仪表盘总 Token 及输入/输出统计自动换算 K/M/B/T（千/百万/十亿/万亿），平均耗时自动换算毫秒/秒/分钟/小时/天；最多保留两位小数，悬停查看原始值。
-- 暂时性上游错误自愈：优先换备用地址、密钥与渠道；最后候选耗尽路径后，尚未向客户端输出的 500/502/503/504 最多额外重试 3 次（退避 1.5/5/10 秒）。已输出、下游写失败、客户端断开及显式禁用规则不重放；持续过载耗尽机会后仍返回失败，不保证 DSH 等客户端任务一定恢复。
-- 模型列表能力元数据：上游同步、公开模型手动覆盖、输入输出模态与三态能力、上下文长度（见 [模型能力元数据](docs/model-metadata.md)）
-- Responses 与 Chat Completions 之间的协议自动转换（工具调用历史、多模态内容与思考内容的双向还原，见 `docs/protocol-conversion.md`）
-- 渠道优先级、权重路由、最多三渠道故障转移和 Redis 冷却
-- 渠道模型定时关闭：按「渠道 × 模型」配置星期与时段，关闭期间自动从路由摘除（见 `docs/model-closed-windows.md`）
-- 渠道并发限制：按「渠道 × 密钥」隔离的转发并发上限，满额先换空闲密钥再排队等待（见 `docs/channel-concurrency-limit.md`）
-- 渠道组织 / 项目标识：仅 OpenAI 官方渠道展示，转发时注入 `OpenAI-Organization` / `OpenAI-Project` 头，成本查询按 `project_ids` 过滤（见 `docs/channel-organization-identity.md`）
-- thinking 模式的思考字段原样透传：网关不回填、不改写请求历史与响应内容（见 `docs/reasoning-echo.md`）
-- 正文污染守卫：上游把客户端内部协议标记（`<tool_result>`、`<tool_calls>`、DSML、`<summary>` 信封）写进正文时，判定为上游坏响应不交付并交回候选重试（见 `docs/reasoning-echo.md`）
-- 展示货币统一换算：跨币种渠道的费用与余额合并成一个币种显示，汇率可自动抓取或人工指定（见 `docs/currency-display.md`）
-- OpenAI 官方、Sub2API 和自定义 JSON 费用查询
-- Casdoor OAuth2 登录和 Redis Session
+**面向团队与多项目并行的多渠道 AI 模型聚合网关与运维控制台**
 
-`/v1/*` 使用 AiFerry 签发的 `sk-...` Bearer 密钥。`/api/admin/*` 使用 Casdoor 登录 Session，两套认证相互独立。历史 `af_...` 密钥仍可继续调用，建议按需轮换为新格式。
+基于 GoFrame v2 与 Vue 3 构建，将分散的上游模型渠道、多账号密钥、协议差异与精细计费收束为一条稳定、可观测、可止损的统一入口。
 
-## Casdoor 权限
+![Go](https://img.shields.io/badge/Go-GoFrame_v2-00ADD8?style=flat-square&logo=go&logoColor=white)
+![Vue](https://img.shields.io/badge/Frontend-Vue_3_%2B_Element_Plus-42B883?style=flat-square&logo=vue.js&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ayflying%2Faiferry-2496ED?style=flat-square&logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-00B884?style=flat-square)
 
-所有启用的 Casdoor 用户都可以进入管理端。Casdoor 管理员会自动获得 AiFerry 管理员权限，其他用户为普通用户。
+</div>
 
-AiFerry 使用 Casdoor `uid`（缺失时使用 `id`）作为唯一外部身份，不使用邮箱关联账户。被禁用、禁止或删除的用户会被拒绝。OAuth `state` 保存在 Redis 并与 HttpOnly Cookie 双重校验。
+---
 
-回调地址根据请求的 `Host` 和 `X-Forwarded-Proto` 自动生成，固定路径为：
+## 界面预览
 
-```text
-https://your-aiferry.example.com/auth/casdoor/callback
-```
+> 下方演示动图使用 **100% 合成脱敏数据**录制，完整展示公开主页、仪表盘、渠道管理、模型与价格、访问密钥与用量日志六大核心界面。
 
-需要在 Casdoor 应用的 Redirect URLs 中配置对应地址。反向代理部署时必须正确传递 `Host` 和 `X-Forwarded-Proto`。
+<div align="center">
+  <img src="docs/assets/aiferry-preview.gif" alt="AiFerry 界面预览（已脱敏）" width="100%" />
+</div>
 
-## 配置
+---
 
-复制 `.env.example` 为 `.env` 后填写运行环境配置。`.env` 已被 Git 和 Docker 构建上下文忽略，不得提交。
+## 核心能力
 
-关键配置：
+### 1. 统一兼容端点与四向协议互通
+
+业务端只需配置一次 `Base URL` 与 `sk-...` 访问密钥，支持普通 JSON 与 SSE 流式响应：
+
+- **文本与推理**：`GET /v1/models`、`POST /v1/chat/completions`、`POST /v1/responses`
+- **向量与重排**：`POST /v1/embeddings`、`POST /v1/rerank`（见 [Rerank 重排中转](docs/rerank-api.md)）
+- **图像与音视频**：`POST /v1/images/generations`、`POST /v1/images/edits`、`POST /v1/audio/speech`、`POST /v1/audio/transcriptions`、`POST /v1/videos` / `/v1/video/generations`（见 [视频生成适配层设计](docs/video-adapter.md)）
+- **账单与额度查询**：`GET /v1/dashboard/billing/subscription`、`GET /v1/dashboard/billing/usage`、`GET /v1/dashboard/billing/channels`（见 [账单查询 API](docs/billing-api.md)）
+- **四向自动协议转换**：支持 `chat_to_responses`、`responses_to_chat`、`chat_to_anthropic`、`responses_to_anthropic` 自动转换与全局/渠道两级开关，完整还原并行工具调用、多模态与思考流（见 [协议自动转换](docs/protocol-conversion.md)）
+- **thinking 透传与正文污染守卫**：原样透传思考字段不改写历史；自动拦截上游把内部协议标签写进正文的坏响应并交回候选重试（见 [思考字段与正文污染守卫](docs/reasoning-echo.md)）
+
+### 2. 24 种内置渠道类型与组合级容错调度
+
+内置 24 种常见官方、聚合与订阅型渠道模板（支持自定义扩展）：
+
+| 类别 | 内置渠道类型 |
+| --- | --- |
+| 官方大模型 | OpenAI、Anthropic、Google Gemini、AWS Bedrock、DeepSeek、智谱 API、火山方舟 Ark、MiniMax、小米 MiMo、Ollama |
+| 聚合与中转 | OpenRouter、硅基流动、七牛云 AI、NewAPI、Sub2API |
+| 编码与专项套餐 | 官方 Codex 套餐、智谱 Coding Plan、火山方舟 Coding Plan / Agent Plan / 视频、WorkBuddy、OpenCode Go / Zen、Command Code |
+
+- **精细路由与故障转移**：按优先级、权重与「渠道 × 模型 × 密钥」组合健康分调度；支持备用上游地址、最多三渠道故障转移、Redis 冷却与瞬时 5xx 退避重试（仅对尚未向客户端输出响应的请求生效）。
+- **会话粘性与并发隔离**：支持连续对话固定渠道与密钥（见 [会话粘性](docs/conversation-affinity.md)）；支持按「渠道 × 密钥」独立限并发、满额优先切空闲密钥（见 [渠道并发限制](docs/channel-concurrency-limit.md)）。
+- **模型双入口与定时关闭**：公开映射名与上游原始名均可直接路由；支持按「渠道 × 模型」配置星期与时段自动摘除（见 [渠道模型定时关闭](docs/model-closed-windows.md)）。
+- **多协议余额与额度查询**：支持 OpenAI 官方（按 `OpenAI-Organization` / `OpenAI-Project` 归因）、OpenRouter、Sub2API、NewAPI、硅基流动、七牛云、智谱/火山/Codex/WorkBuddy 等上游余额、额度与自动签到查询。
+
+### 3. 统一模型计费、提示缓存隔离与成本可视化
+
+- **公开模型统一定价**：按公开模型维护费率（区分输入、缓存读、缓存写、输出、图像输入、音频输入/输出与按次计费），支持价格源自动同步（如 OpenRouter / NewAPI）与峰谷分时定价（见 [价格同步](docs/price-sync.md)、[分时定价](docs/time-based-pricing.md)）。
+- **用户级提示缓存隔离**：默认剥离客户端缓存字段并注入按「用户 + 模型 + 渠道 + 密钥」生成的稳定缓存键，提供 `stable` / `off` / `passthrough` 三态控制，避免多用户串桶并兼容严格白名单上游（见 [提示缓存字段处置](docs/prompt-cache.md)）。
+- **展示货币统一换算**：自动/人工汇率将 USD/CNY 等跨币种渠道费用与余额折算成统一展示货币，库内原始结算金额保持不变（见 [展示货币与汇率换算](docs/currency-display.md)）。
+- **清晰财务口径**：失败请求零扣费并保留真实计费快照；用户自有渠道与平台公共渠道独立记账（见 [失败请求计费口径](docs/failed-request-cost.md)、[自有渠道余额与用量](docs/own-channel-billing.md)）。
+
+### 4. 安全治理、可观测性与分布式集群
+
+- **双轨认证与权限隔离**：`/v1/*` 使用 AiFerry 签发的 `sk-...` Bearer 访问密钥（历史 `af_...` 仍兼容），支持总预算、日预算、过期时间、可用模型与渠道分组隔离；`/api/admin/*` 使用 Casdoor OAuth2 登录与 30 天滑动续期 Redis Session，所有启用用户可进入控制台，管理写操作由管理员角色校验拦截。
+- **全链路可观测**：仪表盘支持自动单位换算（K/M/B/T 与毫秒/秒/分/时）与分模型成本分布；用量日志记录首字耗时、缓存命中、模型健康分、计费快照与多跳重试轨迹；内置模型质量观测、敏感词与数据脱敏、请求防火墙、邮件余额/异常告警及计划任务可视化（见 [计划任务可视化](docs/scheduled-tasks.md)）。
+- **分布式集群模式**：一主多从架构，主节点承载 MySQL、Redis 与控制台，子节点仅跑 `/v1` 转发并通过内置 SQLite 缓存配置镜像、定时回传用量与账务（见 [分布式集群](docs/cluster.md)）。
+
+---
+
+## 快速开始
+
+### 1. 准备环境变量
+
+复制 [`.env.example`](.env.example) 为 `.env` 并填写配置（`.env` 已被 Git 与 Docker 构建上下文忽略，严禁提交）：
 
 ```text
 MYSQL_HOST / MYSQL_PORT / MYSQL_DATABASE / MYSQL_USER / MYSQL_PASSWORD
@@ -49,32 +83,91 @@ CASDOOR_ENDPOINT / CASDOOR_CLIENT_ID / CASDOOR_CLIENT_SECRET
 AIFERRY_ADMIN_ROLES
 ```
 
-渠道密钥、管理密钥、Codex 凭据、代理地址与 SMTP 密码均**明文存库**（2026-11-19 起移除了主密钥加密，因为它换一次部署就要重配一次，配错即全部渠道解不开）。因此数据库必须限制在内网、不要暴露端口，并使用仅能访问本库的低权限账号。
+> **安全提醒**：渠道密钥、管理密钥、Codex 凭据、代理地址与 SMTP 密码均明文存库，请务必将 MySQL 与 Redis 限制在内网环境，不要暴露公网端口，并使用最小权限数据库账号。
 
-登录会话有效期固定 30 天，每次请求都会滑动续期（刷新 Redis TTL 和 Cookie），不提供环境变量配置。历史上可用 `SESSION_TTL_HOURS` 覆盖，曾被压到十几小时导致隔天掉登录，现已移除。
+### 2. 配置 Casdoor 回调地址
 
-启用 `PAYLOAD_LOG_ENABLED` 时，relay 已尝试上游且所有候选失败的请求同样保存收发报文，包括最终尚未写出响应的 4xx 透传分支；关闭时不保存。保存沿用既有请求脱敏、原始上游错误响应与文件保留策略，不改写透传的状态、正文或协议，也不代表修复上游错误码（如 `11128`）。
-
-## 分布式集群
-
-一份 MySQL、一次配置多处生效：主节点持有数据库与管理端，子节点只跑 `/v1` 转发，
-用内置 SQLite 存配置镜像，按周期把用量回传给主节点。默认不启用——不设 `AIFERRY_ROLE`
-且不配 `AIFERRY_CLUSTER_SECRET` 时行为与单机部署完全一致。
+回调地址根据请求的 `Host` 与 `X-Forwarded-Proto` 自动生成，请在 Casdoor 应用的 **Redirect URLs** 中添加：
 
 ```text
-AIFERRY_CLUSTER_SECRET   # 双方一致，至少 32 字节
-AIFERRY_ROLE=worker      # 子节点设为 worker，主节点不设
-AIFERRY_MASTER_URL       # 子节点指向主节点
-AIFERRY_NODE_NAME        # 子节点唯一名
+https://your-aiferry.example.com/auth/casdoor/callback
 ```
 
-协议、同步策略、账务幂等与已知限制见 [docs/cluster.md](docs/cluster.md)。
+- AiFerry 使用 Casdoor `uid`（缺失时使用 `id`）作为唯一外部身份，不按邮箱关联账户；OAuth `state` 保存在 Redis 并与 HttpOnly Cookie 双重校验。
+- 登录会话有效期固定 30 天并随请求滑动续期，不再支持通过环境变量覆盖。
+- 经 Nginx / Caddy 等反向代理部署时，必须透传 `Host` 与 `X-Forwarded-Proto`。
 
-报文文件落在 `PAYLOAD_LOG_DIR`（默认 `/app/data/relay-payloads`，位于 `aiferry_data` 卷内），由每小时一次的清理任务从最旧的文件开始删除，同时受两条限额约束：`PAYLOAD_LOG_MAX_FILES`（默认 9999 个文件）与 `PAYLOAD_LOG_MAX_BYTES`（默认 512MB 总量）。两条都要配，只限文件数兜不住体积——单条报文含完整请求与响应，实测最大 1.2MB，9999 个文件能涨到 10GB 级；2026-10-29 该目录涨到 3.4GB 撑满宿主机磁盘，导致 `docker compose up` 失败、服务整站不可用。无论超限多少，清理都会保留最新一个文件，避免丢掉刚发生的故障现场。
+### 3. 启动服务（Docker Compose）
 
-## 本机基础检查
+生产环境直接拉取 Docker Hub 正式镜像 `docker.io/ayflying/aiferry:<版本>`（或 `latest`），无需在服务器编译：
 
-使用本机已有 Go、Node.js 和前端依赖运行基础检查；不再要求把源码同步到远程构建机：
+```bash
+docker compose pull aiferry
+docker compose up -d --no-deps aiferry
+```
+
+如需在本地 Compose 网络中一并启动 MySQL 8.4 与 Redis 7.4，先在 `.env` 配置好镜像版本后执行：
+
+```bash
+docker compose --profile local up -d
+```
+
+- 默认宿主机监听：`http://localhost:38517`（容器内监听 `8080`）
+- 健康检查接口：`GET http://127.0.0.1:38517/healthz`（返回运行 `version` 与 `revision`）
+
+### 4. 可选配置：分布式集群与报文留存
+
+**分布式集群（默认关闭）**：不设置 `AIFERRY_ROLE` 与 `AIFERRY_CLUSTER_SECRET` 时为标准单机模式。启用集群时配置：
+
+```text
+AIFERRY_CLUSTER_SECRET   # 主从一致，至少 32 字节
+AIFERRY_ROLE=worker      # 子节点设为 worker，主节点不设
+AIFERRY_MASTER_URL       # 子节点指向主节点地址
+AIFERRY_NODE_NAME        # 子节点唯一名称
+```
+
+**请求报文留存（默认关闭）**：启用 `PAYLOAD_LOG_ENABLED=true` 时，已尝试上游的请求（含所有候选失败及 4xx 透传分支）会把脱敏后的收发报文落盘至 `PAYLOAD_LOG_DIR`（默认 `/app/data/relay-payloads`）。每小时清理任务会同时按 `PAYLOAD_LOG_MAX_FILES`（默认 `9999`）与 `PAYLOAD_LOG_MAX_BYTES`（默认 `512MB`）双限额从最旧文件开始回收，并始终保留最新一份现场文件。
+
+---
+
+## 专题文档索引
+
+| 分类 | 文档 | 说明 |
+| --- | --- | --- |
+| **协议与模型** | [协议自动转换](docs/protocol-conversion.md) | Chat Completions / Responses / Anthropic Messages 四向转换与开关 |
+| | [模型能力元数据](docs/model-metadata.md) | `/v1/models` 扩展字段、自动同步与手动覆盖 |
+| | [模型双入口路由](docs/model-route-both-names.md) | 公开映射名与上游原始名同时可路由 |
+| | [模型映射批量公开名](docs/model-alias-batch.md) | 批量配置「上游模型 → 公开名」映射 |
+| | [思考字段与正文污染守卫](docs/reasoning-echo.md) | thinking 透传规则与协议标记污染拦截 |
+| | [Rerank 重排中转](docs/rerank-api.md) | `/v1/rerank` 调用方式与上游适配 |
+| | [视频生成适配层设计](docs/video-adapter.md) | `/v1/videos` 与 MiniMax / 火山方舟视频适配器 |
+| | [developer 角色兼容层](docs/developer-role-compat.md) | 上游不识别 `developer` 角色时的过渡兼容说明 |
+| **路由与容错** | [会话粘性](docs/conversation-affinity.md) | 连续对话固定渠道与密钥，提高缓存命中与稳定性 |
+| | [渠道级提示缓存字段处置](docs/prompt-cache.md) | `stable` / `off` / `passthrough` 三态缓存键策略 |
+| | [渠道并发限制](docs/channel-concurrency-limit.md) | 按「渠道 × 密钥」隔离的并发上限与排队机制 |
+| | [渠道模型定时关闭](docs/model-closed-windows.md) | 按星期与时段自动从路由摘除指定渠道模型 |
+| | [流式失败切换与截断收尾](docs/stream-failure-handling.md) | 流式响应中断成因、重试边界与错误收尾事件 |
+| | [渠道强制代理出口策略](docs/channel-proxy-policy.md) | 渠道出口代理安全约束与连通性测试 |
+| | [请求体上限说明](docs/request-body-limits.md) | 请求体大小限制与 `Unable to read request body` 排查 |
+| **渠道适配** | [WorkBuddy 渠道适配与消息兼容](docs/workbuddy-channel.md) | 积分/签到、11128 风控改词、11148 工具历史清洗与稳定会话头 |
+| | [Codex 渠道](docs/codex-channel.md) | 官方 Codex 套餐接入范围、设备码登录与额度查询 |
+| | [OpenCode Zen 免费渠道限制](docs/opencode-free-limits.md) | OpenCode Zen 免费池限制与排查记录 |
+| | [渠道组织 / 项目标识](docs/channel-organization-identity.md) | OpenAI `OpenAI-Organization` / `OpenAI-Project` 头与成本过滤 |
+| | [渠道类型 / 价格源地址解析规则](docs/channel-endpoint-paths.md) | 相对路径与完整 URL 的拼接规则 |
+| **计费与财务** | [价格同步与计费表达式](docs/price-sync.md) | 上游价格源同步、跳过项与费率表达式 |
+| | [分时定价](docs/time-based-pricing.md) | 基于时段条件切换峰谷费率（如 DeepSeek 峰谷价） |
+| | [展示货币与汇率换算](docs/currency-display.md) | 多币种渠道统一折算展示与兜底汇率 |
+| | [账单查询 API](docs/billing-api.md) | OpenAI 兼容 `/v1/dashboard/billing/*` 接口说明 |
+| | [失败请求计费口径](docs/failed-request-cost.md) | 失败零扣费与真实成本快照展示逻辑 |
+| | [自有渠道余额与用量](docs/own-channel-billing.md) | 用户自建渠道与平台公共渠道的计费边界 |
+| **运维与集群** | [分布式集群](docs/cluster.md) | 主从架构、SQLite 配置镜像、用量回传与幂等保障 |
+| | [计划任务可视化](docs/scheduled-tasks.md) | 后台定时任务统一登记、状态监控与新增规范 |
+
+---
+
+## 本地开发与发布
+
+### 基础检查
 
 ```powershell
 go test ./...
@@ -83,40 +176,18 @@ pnpm --dir frontend run test:run
 pnpm --dir frontend run build
 ```
 
-DAO、DO、entity 必须使用 `gf gen dao` 生成，禁止手工修改。需要数据库的迁移或集成验证应使用隔离测试数据库，不使用生产凭据。本机单元测试不等于生产验收。
+- DAO、DO、entity 须由 `gf gen dao` 生成，禁止手工修改；数据库迁移与集成测试请使用隔离库，严禁使用生产凭据。
 
-## 运行
+### 版本与镜像构建
 
-生产运行使用 Docker Hub 中的已发布镜像（`docker.io/ayflying/aiferry:<版本>`），不在运行服务器重新构建：
+- 根目录 `VERSION` 是唯一发布版本来源（`主版本.次版本.补丁版本`），在每次发布提交前手动递增补丁位并与代码改动一并提交至 `main`。
+- 推送后由 GitHub Actions 自动编译后端二进制、打包前端静态资源与迁移文件，并向 Docker Hub 推送 `docker.io/ayflying/aiferry:<版本>` 与 `latest` 标签。
+- 部署上线后，请核验 `GET /healthz` 返回的 `version` 与 `revision` 与本次提交一致。
 
-```bash
-docker compose pull aiferry
-docker compose up -d --no-deps aiferry
-```
+---
 
-如需在本地 Compose 网络中启动 MySQL 8.4 和 Redis 7.4，先确保 `.env` 已设置镜像名和版本：
+## 致谢与协议
 
-```bash
-docker compose --profile local up -d
-```
+项目设计参考了 [QuantumNous/new-api](https://github.com/QuantumNous/new-api) 和 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的协议与产品边界，未复制其 AGPL-3.0 实现代码；其他第三方声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-健康检查：`GET /healthz`。管理端默认监听 `http://localhost:38517`。
-
-## 发布镜像
-
-根目录 `VERSION` 是唯一版本来源，初始版本为 `0.1.2`。**版本号在每次提交发布前手动递增（补丁位 +1），与代码改动一并提交**；CI 只校验格式并用它打同名版本标签和 `latest` 标签，不再自动递增或回推 bump 提交。提交并推送 Git 源码后，由 CI 构建并推送镜像，再由部署流程拉取更新。
-
-基础测试通过后，仅暂存本次改动（含手动递增的 `VERSION`），创建中文提交并推送 `main`。正式版本由 GitHub Actions CI 自动构建，发布版本标签和 `latest`；镜像凭据由 CI Secrets 管理，不得写入仓库或 `.env`。
-
-CI 成功不代表生产容器已经更新；生产部署与健康检查是独立验收步骤，需明确授权。
-
-## 测试
-
-- Go 单元检查：`go test ./...`
-- Vue 类型检查、Vitest 和生产构建：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend run test:run`、`pnpm --dir frontend run build`
-
-项目参考 [QuantumNous/new-api](https://github.com/QuantumNous/new-api) 和 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的协议与产品边界，不复制其 AGPL-3.0 实现代码。
-
-## 开源协议
-
-AiFerry 使用 [MIT License](LICENSE) 开源。
+AiFerry 基于 [MIT License](LICENSE) 开源。
