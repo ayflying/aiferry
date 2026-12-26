@@ -1,106 +1,911 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { ArrowRight, CircleCheck, CloudCog, KeyRound, Route, ShieldCheck, Zap } from '@lucide/vue'
+import { computed, onMounted } from 'vue'
+import { Activity, ArrowUpRight, Coins, KeyRound, Network, ShieldCheck } from '@lucide/vue'
+import HomeQuickstartCard from '../components/HomeQuickstartCard.vue'
+import HomeRoutingShowcase from '../components/HomeRoutingShowcase.vue'
+import RichContent from '../components/RichContent.vue'
 import SiteFooter from '../components/SiteFooter.vue'
 import { useSystemStore } from '../stores/system'
 
 const system = useSystemStore()
 
+const gatewayBaseUrl = computed(() => {
+  const configured = system.information.serverUrl.trim()
+  if (configured) return configured.replace(/\/+$/, '')
+  if (typeof window !== 'undefined' && window.location?.origin) return window.location.origin
+  return 'https://your-gateway.example.com'
+})
+
+const hasCustomHomeContent = computed(() => Boolean(system.information.homeContent.trim()))
+
 function resetLogo(event: Event) {
   ;(event.target as HTMLImageElement).src = '/aiferry-logo.png'
 }
 
-onMounted(() => { void system.load().catch(() => undefined) })
+onMounted(() => {
+  void system.load().catch(() => undefined)
+})
 </script>
 
 <template>
   <main class="home-page">
     <header class="home-header">
-      <RouterLink class="home-brand" to="/" :aria-label="system.systemName">
-        <span class="home-brand-mark"><img :src="system.logoUrl" alt="" @error="resetLogo" /></span>
-        <strong>{{ system.systemName }}</strong>
-      </RouterLink>
-      <nav class="home-nav" aria-label="主导航">
-        <a href="#capabilities">能力</a>
-        <a href="#architecture">架构</a>
-        <RouterLink class="home-login" :to="{ name: 'login', query: { returnTo: '/dashboard' } }">登录控制台 <ArrowRight :size="15" /></RouterLink>
-      </nav>
+      <div class="home-header-inner">
+        <RouterLink class="home-brand" to="/" :aria-label="system.systemName">
+          <span class="home-brand-mark">
+            <img :src="system.logoUrl" alt="" @error="resetLogo" />
+          </span>
+          <span class="home-brand-text">
+            <strong>{{ system.systemName }}</strong>
+            <small>统一模型网关</small>
+          </span>
+        </RouterLink>
+
+        <nav class="home-nav" aria-label="主导航">
+          <a href="#capabilities">核心能力</a>
+          <a href="#quickstart">接入方式</a>
+          <a v-if="hasCustomHomeContent" href="#announcements">站点说明</a>
+          <RouterLink class="home-login" :to="{ name: 'login', query: { returnTo: '/dashboard' } }">
+            进入控制台
+          </RouterLink>
+        </nav>
+      </div>
     </header>
 
     <section class="home-hero" aria-labelledby="home-title">
-      <div class="home-hero-copy">
-        <p class="home-eyebrow"><span /> AI ROUTING, MADE LEGIBLE</p>
-        <h1 id="home-title">让每一次 AI 调用，都走在清晰的航线上。</h1>
-        <p class="home-lede">{{ system.systemName }} 将模型、渠道、密钥与用量收束在一处。按你的规则，稳定地抵达每个上游服务。</p>
-        <div class="home-actions">
-          <RouterLink class="home-primary-action" :to="{ name: 'login', query: { returnTo: '/dashboard' } }">进入控制台 <ArrowRight :size="18" /></RouterLink>
-          <a class="home-text-action" href="#architecture">查看路由方式</a>
+      <div class="hero-copy">
+        <div class="hero-status">
+          <span class="status-dot" aria-hidden="true" />
+          <span>多渠道调度与协议互通</span>
+          <span v-if="system.version" class="mono status-version">v{{ system.version }}</span>
         </div>
-        <dl class="home-signals" aria-label="核心能力">
-          <div><dt>多模型</dt><dd>统一 API 接入</dd></div>
-          <div><dt>可观测</dt><dd>请求与成本明细</dd></div>
-          <div><dt>可恢复</dt><dd>健康检查与切换</dd></div>
+
+        <h1 id="home-title">
+          把分散的模型渠道，<br />收束成一条稳定航线。
+        </h1>
+
+        <p class="hero-lede">
+          {{ system.systemName }} 统一接管多上游渠道、账号密钥、协议转换与精细计费。业务端只需配置一次地址，把路由择优、故障切换与成本观测留在网关内部持续演进。
+        </p>
+
+        <div class="hero-actions">
+          <RouterLink class="action-primary" :to="{ name: 'login', query: { returnTo: '/dashboard' } }">
+            <span>进入控制台</span>
+            <ArrowUpRight :size="17" aria-hidden="true" />
+          </RouterLink>
+          <a class="action-secondary" href="#quickstart">查看接入示例</a>
+        </div>
+
+        <dl class="hero-pillars" aria-label="核心特性">
+          <div>
+            <dt>多协议互通</dt>
+            <dd>支持 Chat、Responses 与 Messages 端点</dd>
+          </div>
+          <div>
+            <dt>组合级容错</dt>
+            <dd>按模型与密钥独立评分冷却，异常自动接管</dd>
+          </div>
+          <div>
+            <dt>全链路计费</dt>
+            <dd>按公开模型统一费率，区分输入与缓存命中</dd>
+          </div>
         </dl>
       </div>
 
-      <div class="route-console" aria-label="模型路由示意图">
-        <div class="console-topline"><span>ROUTE MAP</span><span class="console-live"><i /> LIVE</span></div>
-        <div class="console-request"><span class="console-dot" /><span>api.your-domain.com</span><b>/v1/chat/completions</b></div>
-        <div class="console-router"><span class="router-orbit orbit-a" /><span class="router-orbit orbit-b" /><img :src="system.logoUrl" alt="" @error="resetLogo" /></div>
-        <div class="console-route-paths" aria-hidden="true"><i /><i /><i /></div>
-        <div class="console-destinations">
-          <div class="destination destination-openai"><span class="destination-mark">O</span><span><b>GPT</b><small>优先路由</small></span><CircleCheck :size="17" /></div>
-          <div class="destination destination-anthropic"><span class="destination-mark">A</span><span><b>Claude</b><small>备用路由</small></span><CircleCheck :size="17" /></div>
-          <div class="destination destination-local"><span class="destination-mark">L</span><span><b>Local LLM</b><small>内网模型</small></span><CircleCheck :size="17" /></div>
+      <figure class="hero-visual hero-visual-frame">
+        <img
+          src="/home-hero-harbor.webp"
+          alt="AiFerry 多渠道光路汇聚与分流示意图"
+          class="hero-visual-image"
+          width="1536"
+          height="1024"
+          fetchpriority="high"
+        />
+        <figcaption class="hero-visual-strip">
+          <div class="strip-endpoint">
+            <span class="strip-dot" aria-hidden="true" />
+            <code class="mono">{{ gatewayBaseUrl }}/v1</code>
+          </div>
+          <div class="strip-tags">
+            <span>会话粘性</span>
+            <span>故障转移</span>
+            <span>缓存保真</span>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="capabilities" class="home-section" aria-labelledby="capabilities-title">
+      <div class="section-head">
+        <h2 id="capabilities-title">不只做转发，把上游的复杂留在网关里。</h2>
+        <p>面向团队与多项目并行的工程级调度能力，让每一次模型调用都可预期、可追溯、可止损。</p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card bento-wide">
+          <div class="card-head">
+            <span class="card-icon icon-cobalt"><Network :size="20" aria-hidden="true" /></span>
+            <div>
+              <h3>跨协议自动桥接与稳态路由</h3>
+              <p>同一公开模型可挂载多家上游渠道，按优先级与权重调度；连续对话自动保持会话亲和，流式工具调用与思考内容无损透传。</p>
+            </div>
+          </div>
+          <HomeRoutingShowcase />
+        </article>
+
+        <article class="bento-card bento-compact">
+          <span class="card-icon icon-teal"><KeyRound :size="20" aria-hidden="true" /></span>
+          <h3>多密钥隔离与健康评分</h3>
+          <p>同一渠道下的多把账号密钥独立统计健康分。单把密钥遭遇 401 失效或 429 限流时自动避让冷却，立即切换同渠道其余健康账号，不连坐整条渠道。</p>
+          <ul class="card-facts">
+            <li>支持渠道分组与访问密钥细粒度授权</li>
+            <li>按「模型 × 密钥」维度独立记录冷却窗口</li>
+            <li>支持 Casdoor 统一认证与角色权限隔离</li>
+          </ul>
+        </article>
+
+        <article class="bento-card bento-compact">
+          <span class="card-icon icon-cobalt"><Coins :size="20" aria-hidden="true" /></span>
+          <h3>按公开模型维护统一价格</h3>
+          <p>模型定价与渠道解耦，渠道只作为同步与供给来源。精确核算输入、输出与缓存命中 token，按密钥、用户与模型维度实时汇总成本。</p>
+          <ul class="card-facts">
+            <li>精准识别上游缓存命中字段，避免漏计</li>
+            <li>支持余额、兑换码与多币种展示口径</li>
+            <li>内置渠道额度与积分余额自动巡检同步</li>
+          </ul>
+        </article>
+
+        <article class="bento-card bento-wide bento-observability">
+          <div class="card-head">
+            <span class="card-icon icon-teal"><Activity :size="20" aria-hidden="true" /></span>
+            <div>
+              <h3>全链路可观测与响应质量守卫</h3>
+              <p>每笔请求的候选尝试轨迹、首字延迟、流式截断与失败原因完整记录；配合敏感信息脱敏还原与计划任务巡检，排障不必再猜黑盒。</p>
+            </div>
+          </div>
+
+          <div class="telemetry-grid" aria-label="可观测维度">
+            <div class="telemetry-item">
+              <span class="mono telemetry-k">调用轨迹</span>
+              <strong>逐跳记录候选切换与延迟</strong>
+              <p>清晰还原备用地址、同渠道换密钥与跨渠道兜底的每一次真实上游尝试。</p>
+            </div>
+            <div class="telemetry-item">
+              <span class="mono telemetry-k">报文留痕</span>
+              <strong>收发报文按配额异步落盘</strong>
+              <p>不阻塞转发主链路，异常 4xx / 协议错配场景可随时回看脱敏请求与响应体。</p>
+            </div>
+            <div class="telemetry-item">
+              <span class="mono telemetry-k">质量守卫</span>
+              <strong>识别空回包与协议标记泄漏</strong>
+              <p>在向客户端提交字节前拦下上游坏响应，交由候选链重试或切换健康节点。</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="quickstart" class="home-dark-band" aria-labelledby="quickstart-title">
+      <div class="dark-band-inner">
+        <div class="dark-band-copy">
+          <h2 id="quickstart-title">
+            只改一行地址，<br />现有代码立刻接入。
+          </h2>
+          <p>
+            保持你熟悉的 OpenAI 或 Anthropic 官方 SDK，只需把请求地址指向 {{ system.systemName }} 并换上签发的访问密钥，即可透明获得多渠道容错、协议转换与用量审计。
+          </p>
+
+          <div class="dark-visual-wrap">
+            <img
+              src="/home-architecture-visual.webp"
+              alt="AiFerry 深海光路容错路由结构图"
+              class="dark-visual-image"
+              width="1344"
+              height="756"
+            />
+          </div>
         </div>
-        <div class="console-footer"><span><i /> 可用渠道 3</span><span>延迟 · 低</span></div>
+
+        <div class="dark-band-code">
+          <HomeQuickstartCard :base-url="gatewayBaseUrl" />
+
+          <div class="security-note">
+            <ShieldCheck :size="18" aria-hidden="true" />
+            <p>支持请求敏感凭据脱敏与响应还原、客户端密钥限流配额，以及多节点集群协同部署。</p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id="capabilities" class="home-capabilities" aria-labelledby="capabilities-title">
-      <div class="section-intro"><p>你掌控的，不只是一个地址</p><h2 id="capabilities-title">把模型服务做成一套可靠的基础设施。</h2></div>
-      <div class="capability-grid">
-        <article><span class="capability-icon"><Route :size="22" /></span><h3>按规则抵达</h3><p>为不同模型定义优先级与权重，渠道异常时自动切换，调用方无需感知上游变化。</p></article>
-        <article><span class="capability-icon"><KeyRound :size="22" /></span><h3>密钥各司其职</h3><p>为团队与服务签发访问密钥，明确用量边界，让每一笔调用都有归属。</p></article>
-        <article><span class="capability-icon"><CloudCog :size="22" /></span><h3>运行一目了然</h3><p>在控制台查看模型、渠道、用量与估算成本，快速判断系统当前的运行状态。</p></article>
+    <section v-if="hasCustomHomeContent" id="announcements" class="home-custom-section" aria-label="站点说明">
+      <div class="home-custom-card">
+        <RichContent :value="system.information.homeContent" />
       </div>
     </section>
 
-    <section id="architecture" class="home-architecture" aria-labelledby="architecture-title">
-      <div class="architecture-copy"><p class="home-eyebrow"><span /> ONE ENTRANCE, MANY DESTINATIONS</p><h2 id="architecture-title">一个入口，服务所有模型。</h2><p>应用只需连接一次；渠道配置、模型价格和故障处理则留在 {{ system.systemName }} 中持续演进。</p><RouterLink :to="{ name: 'login', query: { returnTo: '/dashboard' } }" class="architecture-link">打开控制台 <ArrowRight :size="16" /></RouterLink></div>
-      <ol class="architecture-flow">
-        <li><span>01</span><div><b>应用发起请求</b><small>兼容的 API 地址与认证方式</small></div></li>
-        <li><span>02</span><div><b>网关选择航线</b><small>按模型、优先级和可用性决策</small></div></li>
-        <li><span>03</span><div><b>上游完成响应</b><small>记录请求、延迟和成本</small></div></li>
-      </ol>
+    <section class="home-cta" aria-labelledby="home-cta-title">
+      <div class="home-cta-inner">
+        <div>
+          <h2 id="home-cta-title">准备好整理你的模型渠道了吗？</h2>
+          <p>登录 {{ system.systemName }} 控制台，配置上游渠道、签发访问密钥并查看实时调用观测。</p>
+        </div>
+        <RouterLink class="action-primary" :to="{ name: 'login', query: { returnTo: '/dashboard' } }">
+          <span>登录控制台</span>
+          <ArrowUpRight :size="17" aria-hidden="true" />
+        </RouterLink>
+      </div>
     </section>
 
-    <section class="home-closing" aria-label="进入控制台">
-      <Zap :size="24" aria-hidden="true" />
-      <p>从一条清晰的航线开始。</p>
-      <RouterLink :to="{ name: 'login', query: { returnTo: '/dashboard' } }">进入 {{ system.systemName }} <ArrowRight :size="17" /></RouterLink>
-    </section>
-
-    <SiteFooter />
+    <SiteFooter class="home-footer" />
   </main>
 </template>
 
 <style scoped>
-.home-page { min-height: 100vh; overflow: hidden; color: #132d45; background: #f1f5f9; }
-.home-header, .home-hero, .home-capabilities, .home-architecture { width: min(1180px, calc(100% - 56px)); margin: 0 auto; }
-.home-header { display: flex; min-height: 80px; align-items: center; justify-content: space-between; gap: 24px; }
-.home-brand, .home-nav, .home-login, .home-actions, .home-primary-action, .home-text-action, .architecture-link, .home-closing a { display: flex; align-items: center; }
-.home-brand { gap: 10px; color: inherit; text-decoration: none; }.home-brand strong { font-size: 19px; font-weight: 720; }.home-brand-mark { display: grid; width: 37px; height: 37px; place-items: center; overflow: hidden; border: 1px solid #afc3d8; border-radius: 5px; background: #fff; }.home-brand-mark img { width: 29px; height: 29px; object-fit: contain; }
-.home-nav { gap: 25px; }.home-nav > a:not(.home-login) { color: #586f82; font-size: 13px; text-decoration: none; }.home-nav > a:not(.home-login):hover { color: #1c67a4; }.home-login { gap: 7px; padding: 9px 12px; border: 1px solid #b9c9db; border-radius: 5px; color: #183d5c; background: #fbfdff; font-size: 13px; font-weight: 650; text-decoration: none; }.home-login:hover { border-color: #1c67a4; color: #164f80; }
-.home-hero { display: grid; grid-template-columns: minmax(0, .9fr) minmax(460px, 1.1fr); align-items: center; gap: clamp(44px, 7vw, 112px); min-height: calc(100vh - 148px); padding: 72px 0 0; }
-.home-eyebrow { display: flex; align-items: center; gap: 9px; margin: 0 0 20px; color: #56728b; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 500; }.home-eyebrow span { width: 28px; height: 1px; background: #e87651; }
-.home-hero h1, .section-intro h2, .architecture-copy h2 { margin: 0; font-weight: 740; line-height: 1.08; }.home-hero h1 { max-width: 620px; color: #132f4b; font-size: clamp(47px, 5vw, 74px); }.home-lede { max-width: 520px; margin: 26px 0 0; color: #587083; font-size: 17px; line-height: 1.8; }
-.home-actions { flex-wrap: wrap; gap: 22px; margin-top: 34px; }.home-primary-action { gap: 10px; min-height: 48px; padding: 0 18px; border-radius: 5px; color: #fff; background: #1d609b; box-shadow: 0 8px 0 #104676; font-weight: 700; text-decoration: none; transition: transform 160ms ease, box-shadow 160ms ease; }.home-primary-action:hover { transform: translateY(2px); box-shadow: 0 6px 0 #104676; }.home-text-action { color: #284f71; font-size: 14px; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }.home-signals { display: flex; flex-wrap: wrap; gap: 20px 32px; margin: 48px 0 0; }.home-signals div { min-width: 93px; }.home-signals dt { color: #216fb0; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; }.home-signals dd { margin: 6px 0 0; color: #65798b; font-size: 12px; }
-.route-console { position: relative; min-height: 470px; padding: 20px; overflow: hidden; border: 1px solid #aabfd5; border-radius: 7px; background: #fcfdff; box-shadow: 16px 18px 0 #d5e1ee; }.route-console::before { position: absolute; inset: 58px 20px 56px; border: 1px dashed #cfdae7; content: ''; pointer-events: none; }.console-topline, .console-request, .console-footer { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; }.console-topline { color: #60788d; font-family: 'JetBrains Mono', monospace; font-size: 10px; }.console-live { display: inline-flex; align-items: center; gap: 6px; color: #2474b2; }.console-live i, .console-footer i { width: 7px; height: 7px; border-radius: 50%; background: #2b84c0; }.console-request { margin: 26px auto 0; padding: 12px 14px; border: 1px solid #c0cedd; border-radius: 4px; background: #fff; box-shadow: 0 5px 12px rgb(33 73 112 / 7%); color: #35536d; font-family: 'JetBrains Mono', monospace; font-size: 11px; }.console-request b { color: #256ca7; font-weight: 600; }.console-dot { width: 8px; height: 8px; border-radius: 50%; background: #e87651; }.console-router { position: absolute; top: 50%; left: 29%; z-index: 1; display: grid; width: 70px; height: 70px; place-items: center; border: 1px solid #78a7ce; border-radius: 50%; background: #e7f0fa; box-shadow: 0 0 0 10px #f4f8fd; transform: translateY(-24%); }.console-router img { width: 42px; height: 42px; object-fit: contain; }.router-orbit { position: absolute; border-radius: 50%; border: 1px solid #88b4dc; }.orbit-a { inset: -8px; border-right-color: transparent; transform: rotate(-20deg); }.orbit-b { inset: -15px; border-left-color: transparent; opacity: .55; transform: rotate(40deg); }.console-route-paths { position: absolute; top: 130px; right: 196px; left: calc(29% + 65px); z-index: 0; height: 230px; }.console-route-paths i { position: absolute; top: 123px; left: 0; width: 100%; height: 1px; background: #9eb7d2; transform-origin: left center; }.console-route-paths i:nth-child(1) { transform: rotate(-38deg); }.console-route-paths i:nth-child(2) { transform: rotate(-24deg); }.console-destinations { position: absolute; top: 105px; right: 24px; z-index: 2; display: grid; gap: 13px; }.destination { display: flex; width: 188px; align-items: center; gap: 10px; padding: 10px; border: 1px solid #c9d5e3; border-radius: 4px; background: #fff; box-shadow: 0 4px 10px rgb(33 73 112 / 5%); }.destination > span:nth-child(2) { display: grid; flex: 1; gap: 2px; }.destination b { color: #1d405e; font-size: 12px; }.destination small { color: #718597; font-size: 10px; }.destination > svg { color: #277abb; }.destination-mark { display: grid; width: 25px; height: 25px; place-items: center; border-radius: 4px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; }.destination-openai .destination-mark { color: #236da8; background: #e6f0fa; }.destination-anthropic .destination-mark { color: #a75538; background: #fbe9e2; }.destination-local .destination-mark { color: #3263aa; background: #e5edfb; }.console-footer { position: absolute; right: 20px; bottom: 17px; left: 20px; padding-top: 14px; border-top: 1px solid #d9e3ee; color: #6a8092; font-family: 'JetBrains Mono', monospace; font-size: 10px; }.console-footer span { display: flex; align-items: center; gap: 6px; }
-.home-capabilities { padding: 60px 0 100px; }.section-intro { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); align-items: start; gap: 32px; padding-bottom: 34px; border-bottom: 1px solid #c3d0df; }.section-intro p { margin: 8px 0 0; color: #55738d; font-family: 'JetBrains Mono', monospace; font-size: 11px; }.section-intro h2, .architecture-copy h2 { max-width: 675px; font-size: clamp(31px, 3.2vw, 48px); }.capability-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }.capability-grid article { min-height: 225px; padding: 30px 32px 22px; border-right: 1px solid #c3d0df; }.capability-grid article:first-child { padding-left: 0; }.capability-grid article:last-child { border: 0; }.capability-icon { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid #8ca9c8; border-radius: 50%; color: #286eaa; background: #e7f0fa; }.capability-grid h3 { margin: 24px 0 9px; color: #1a3a57; font-size: 18px; }.capability-grid p { max-width: 285px; margin: 0; color: #62798d; font-size: 14px; line-height: 1.75; }
-.home-architecture { display: grid; grid-template-columns: 1fr 1fr; gap: 86px; padding: 86px 0; border-top: 1px solid #bdccdc; }.architecture-copy > p:not(.home-eyebrow) { max-width: 480px; margin: 20px 0 0; color: #587289; font-size: 15px; line-height: 1.8; }.architecture-link { gap: 7px; width: max-content; margin-top: 26px; color: #246da9; font-size: 14px; font-weight: 700; text-decoration: none; }.architecture-link:hover { text-decoration: underline; text-underline-offset: 4px; }.architecture-flow { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: flow; }.architecture-flow li { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 16px; min-height: 95px; border-top: 1px solid #cad6e2; }.architecture-flow li:last-child { border-bottom: 1px solid #cad6e2; }.architecture-flow li > span { color: #e87651; font-family: 'JetBrains Mono', monospace; font-size: 12px; }.architecture-flow div { display: grid; gap: 5px; }.architecture-flow b { color: #1d405e; font-size: 15px; }.architecture-flow small { color: #6a8194; font-size: 12px; }
-.home-closing { display: flex; min-height: 170px; align-items: center; justify-content: center; gap: 17px; padding: 36px 28px; color: #f3f7fc; background: #173d61; }.home-closing > svg { color: #f28a62; }.home-closing p { margin: 0; font-size: clamp(21px, 2.3vw, 30px); font-weight: 650; }.home-closing a { gap: 8px; margin-left: 16px; padding: 11px 14px; border: 1px solid #86a7c7; border-radius: 5px; color: #fff; font-size: 13px; font-weight: 650; text-decoration: none; }.home-closing a:hover { border-color: #fff; background: rgb(255 255 255 / 8%); }
-@media (prefers-reduced-motion: reduce) { .home-primary-action { transition: none; } }
-@media (max-width: 900px) { .home-header, .home-hero, .home-capabilities, .home-architecture { width: min(100% - 32px, 680px); }.home-hero { grid-template-columns: 1fr; min-height: 0; padding: 64px 0 76px; }.home-hero h1 { max-width: 690px; }.route-console { width: min(100%, 620px); min-height: 455px; }.home-capabilities { padding: 78px 0; }.home-architecture { grid-template-columns: 1fr; gap: 50px; }.section-intro { grid-template-columns: 1fr; gap: 12px; }.section-intro p { margin: 0; }.capability-grid article { padding: 28px 20px; }.capability-grid article:first-child { padding-left: 0; } }
-@media (max-width: 620px) { .home-header { min-height: 70px; }.home-brand strong { font-size: 17px; }.home-nav { gap: 13px; }.home-nav > a:not(.home-login) { display: none; }.home-login { padding: 8px 10px; font-size: 12px; }.home-hero { padding-top: 46px; }.home-hero h1 { font-size: 42px; }.home-lede { margin-top: 20px; font-size: 15px; }.home-signals { gap: 14px 20px; margin-top: 38px; }.route-console { min-height: 385px; padding: 16px; box-shadow: 9px 11px 0 #d5e1ee; }.route-console::before { inset: 50px 16px 48px; }.console-request { margin-top: 20px; font-size: 9px; }.console-request b { display: none; }.console-router { left: 22%; width: 58px; height: 58px; }.console-router img { width: 34px; height: 34px; }.console-route-paths { top: 99px; right: 137px; left: calc(22% + 54px); height: 184px; }.console-route-paths i { top: 113px; }.console-route-paths i:nth-child(1) { transform: rotate(-40deg); }.console-route-paths i:nth-child(2) { transform: rotate(-24deg); }.console-destinations { top: 89px; right: 12px; gap: 8px; }.destination { width: 142px; gap: 7px; padding: 7px; }.destination-mark { width: 22px; height: 22px; }.destination b { font-size: 10px; }.destination small { font-size: 9px; }.destination > svg { width: 14px; }.console-footer { right: 16px; bottom: 13px; left: 16px; font-size: 9px; }.home-capabilities { padding: 66px 0; }.capability-grid { grid-template-columns: 1fr; }.capability-grid article, .capability-grid article:first-child { min-height: 0; padding: 24px 0; border-right: 0; border-bottom: 1px solid #c3d0df; }.capability-grid article:last-child { border-bottom: 0; }.capability-grid h3 { margin-top: 15px; }.home-architecture { padding: 64px 0; }.home-closing { min-height: 0; flex-wrap: wrap; justify-content: flex-start; gap: 12px; padding: 35px 16px; }.home-closing p { flex: 1 1 calc(100% - 42px); }.home-closing a { margin-left: 0; } }
+.home-page {
+  --home-bg: #f7fafc;
+  --home-surface: #ffffff;
+  --home-ink: #0b192c;
+  --home-muted: #52657a;
+  --home-line: #dde6f0;
+  --home-cobalt: #0066e6;
+  --home-cobalt-hover: #0052bc;
+  --home-teal: #009975;
+  --home-abyss: #091728;
+
+  min-height: 100vh;
+  color: var(--home-ink);
+  background:
+    radial-gradient(920px 540px at 82% -6%, rgb(0 102 230 / 8%), transparent 68%),
+    radial-gradient(720px 440px at 8% 12%, rgb(0 153 117 / 6%), transparent 65%),
+    var(--home-bg);
+}
+
+.home-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid rgb(221 230 240 / 82%);
+  background: rgb(247 250 252 / 86%);
+  backdrop-filter: blur(14px);
+}
+
+.home-header-inner,
+.home-hero,
+.home-section,
+.dark-band-inner,
+.home-custom-section,
+.home-cta-inner {
+  width: min(1220px, calc(100% - 48px));
+  margin: 0 auto;
+}
+
+.home-header-inner {
+  display: flex;
+  min-height: 70px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.home-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.home-brand-mark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #cfe0f2;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgb(11 25 44 / 6%);
+}
+
+.home-brand-mark img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.home-brand-text {
+  display: grid;
+  line-height: 1.15;
+}
+
+.home-brand-text strong {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.home-brand-text small {
+  margin-top: 2px;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.home-nav {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.home-nav > a:not(.home-login) {
+  color: var(--home-muted);
+  font-size: 14px;
+  font-weight: 520;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.home-nav > a:not(.home-login):hover {
+  color: var(--home-cobalt);
+}
+
+.home-login {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 16px;
+  border: 1px solid #c9d9eb;
+  border-radius: 9px;
+  color: var(--home-ink);
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 620;
+  text-decoration: none;
+  transition: border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.home-login:hover {
+  border-color: var(--home-cobalt);
+  color: var(--home-cobalt);
+  box-shadow: 0 4px 12px rgb(0 102 230 / 10%);
+}
+
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+  padding: clamp(48px, 6.5vw, 84px) 0 clamp(56px, 6.5vw, 88px);
+}
+
+.hero-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid #cfe0f2;
+  border-radius: 999px;
+  color: #174c8c;
+  background: rgb(255 255 255 / 90%);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--home-teal);
+  box-shadow: 0 0 0 3px rgb(0 153 117 / 18%);
+}
+
+.status-version {
+  padding-left: 8px;
+  border-left: 1px solid #d5e2f0;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.hero-copy h1 {
+  margin: 20px 0 0;
+  color: var(--home-ink);
+  font-size: clamp(34px, 3.7vw, 50px);
+  font-weight: 760;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.hero-lede {
+  max-width: 530px;
+  margin: 22px 0 0;
+  color: var(--home-muted);
+  font-size: 16px;
+  line-height: 1.78;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 32px;
+}
+
+.action-primary,
+.action-secondary {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 22px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 620;
+  text-decoration: none;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.action-primary {
+  color: #ffffff;
+  background: var(--home-cobalt);
+  box-shadow: 0 10px 24px rgb(0 102 230 / 22%);
+}
+
+.action-primary:hover {
+  background: var(--home-cobalt-hover);
+  box-shadow: 0 12px 28px rgb(0 102 230 / 28%);
+}
+
+.action-secondary {
+  border: 1px solid #cbd9e8;
+  color: var(--home-ink);
+  background: #ffffff;
+}
+
+.action-secondary:hover {
+  border-color: #93b8e6;
+  color: var(--home-cobalt);
+}
+
+.action-primary:focus-visible,
+.action-secondary:focus-visible,
+.home-login:focus-visible,
+.home-brand:focus-visible,
+.home-nav a:focus-visible {
+  outline: 2px solid var(--home-cobalt);
+  outline-offset: 2px;
+}
+
+.hero-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 42px 0 0;
+  padding-top: 26px;
+  border-top: 1px solid var(--home-line);
+}
+
+.hero-pillars dt {
+  color: var(--home-ink);
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.hero-pillars dd {
+  margin: 6px 0 0;
+  color: var(--home-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.hero-visual {
+  margin: 0;
+}
+
+.hero-visual-frame {
+  overflow: hidden;
+  border: 1px solid #d5e2f0;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 28px 64px rgb(11 25 44 / 10%), 0 2px 6px rgb(11 25 44 / 4%);
+}
+
+.hero-visual-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  background: #eef4fa;
+}
+
+.hero-visual-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 18px;
+  border-top: 1px solid #e4ecf5;
+  background: #fbfdff;
+}
+
+.strip-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.strip-endpoint code {
+  overflow: hidden;
+  color: #164b8a;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--home-teal);
+  flex-shrink: 0;
+}
+
+.strip-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.strip-tags span {
+  padding: 3px 9px;
+  border: 1px solid #dce6f2;
+  border-radius: 999px;
+  color: #465b70;
+  background: #ffffff;
+  font-size: 11px;
+  font-weight: 540;
+}
+
+.home-section {
+  padding: 28px 0 88px;
+}
+
+.section-head {
+  max-width: 700px;
+  margin-bottom: 34px;
+}
+
+.section-head h2 {
+  margin: 0;
+  color: var(--home-ink);
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 720;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.section-head p {
+  margin: 12px 0 0;
+  color: var(--home-muted);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.bento-card {
+  display: flex;
+  flex-direction: column;
+  padding: 26px;
+  border: 1px solid var(--home-line);
+  border-radius: 16px;
+  background: var(--home-surface);
+  box-shadow: 0 6px 20px rgb(11 25 44 / 4%);
+}
+
+.bento-wide {
+  grid-column: span 7;
+}
+
+.bento-compact {
+  grid-column: span 5;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.card-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  place-items: center;
+  border-radius: 11px;
+}
+
+.icon-cobalt {
+  color: var(--home-cobalt);
+  background: #edf5ff;
+  border: 1px solid #cde0f7;
+}
+
+.icon-teal {
+  color: var(--home-teal);
+  background: #e8f7f2;
+  border: 1px solid #bce8da;
+}
+
+.bento-card h3 {
+  margin: 0;
+  color: var(--home-ink);
+  font-size: 18px;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
+.bento-compact h3 {
+  margin-top: 18px;
+}
+
+.bento-card p {
+  margin: 8px 0 0;
+  color: var(--home-muted);
+  font-size: 14px;
+  line-height: 1.72;
+}
+
+.card-facts {
+  display: grid;
+  gap: 10px;
+  margin: 22px 0 0;
+  padding: 18px 0 0;
+  border-top: 1px solid #edf2f7;
+  list-style: none;
+}
+
+.card-facts li {
+  position: relative;
+  padding-left: 16px;
+  color: #31465c;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.card-facts li::before {
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--home-teal);
+  content: '';
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.telemetry-item {
+  padding: 15px;
+  border: 1px solid #e1eaf3;
+  border-radius: 11px;
+  background: #f8fbfe;
+}
+
+.telemetry-k {
+  display: inline-block;
+  color: var(--home-cobalt);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.telemetry-item strong {
+  display: block;
+  margin-top: 7px;
+  color: var(--home-ink);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.telemetry-item p {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.62;
+}
+
+.home-dark-band {
+  padding: 84px 0;
+  color: #f0f6fc;
+  background:
+    radial-gradient(640px 380px at 14% 12%, rgb(0 102 230 / 24%), transparent 68%),
+    radial-gradient(560px 360px at 88% 82%, rgb(0 153 117 / 20%), transparent 68%),
+    var(--home-abyss);
+}
+
+.dark-band-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  align-items: start;
+  gap: clamp(32px, 5vw, 68px);
+}
+
+.dark-band-copy h2 {
+  margin: 0;
+  color: #ffffff;
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 720;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.dark-band-copy p {
+  margin: 16px 0 0;
+  color: #a9bfd6;
+  font-size: 15px;
+  line-height: 1.78;
+}
+
+.dark-visual-wrap {
+  margin-top: 28px;
+  overflow: hidden;
+  border: 1px solid rgb(148 184 224 / 20%);
+  border-radius: 14px;
+  background: #0c1d31;
+}
+
+.dark-visual-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.dark-band-code {
+  display: grid;
+  gap: 16px;
+}
+
+.security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgb(70 200 168 / 24%);
+  border-radius: 11px;
+  background: rgb(0 153 117 / 10%);
+  color: #cde7e0;
+}
+
+.security-note svg {
+  margin-top: 2px;
+  color: #46c8a8;
+  flex-shrink: 0;
+}
+
+.security-note p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.home-custom-section {
+  padding-top: 56px;
+}
+
+.home-custom-card {
+  padding: 28px 32px;
+  border: 1px solid var(--home-line);
+  border-radius: 16px;
+  background: var(--home-surface);
+}
+
+.home-cta {
+  padding: 64px 0;
+}
+
+.home-cta-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 36px 40px;
+  border: 1px solid #cde0f4;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 58%, #eaf8f3 100%);
+  box-shadow: 0 14px 36px rgb(11 25 44 / 6%);
+}
+
+.home-cta-inner h2 {
+  margin: 0;
+  color: var(--home-ink);
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 700;
+}
+
+.home-cta-inner p {
+  margin: 8px 0 0;
+  color: var(--home-muted);
+  font-size: 14.5px;
+}
+
+.home-footer {
+  background: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-primary,
+  .action-secondary,
+  .home-login,
+  .home-nav a {
+    transition: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .home-hero,
+  .dark-band-inner {
+    grid-template-columns: 1fr;
+  }
+
+  .bento-wide,
+  .bento-compact {
+    grid-column: span 12;
+  }
+
+  .telemetry-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .home-header-inner,
+  .home-hero,
+  .home-section,
+  .dark-band-inner,
+  .home-custom-section,
+  .home-cta-inner {
+    width: min(100% - 28px, 640px);
+  }
+
+  .home-nav {
+    gap: 12px;
+  }
+
+  .home-nav > a:not(.home-login) {
+    display: none;
+  }
+
+  .hero-pillars {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .bento-card {
+    padding: 20px;
+  }
+
+  .home-cta-inner {
+    padding: 26px 22px;
+  }
+
+  .home-dark-band {
+    padding: 60px 0;
+  }
+}
 </style>
